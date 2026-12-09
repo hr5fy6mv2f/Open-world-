@@ -490,6 +490,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 window.__engine = true;
 const $ = s => document.querySelector(s);
 const fail = m => { const e = $('#err'); e.hidden = false; e.textContent = m; };
@@ -777,7 +778,7 @@ const hemi = new THREE.HemisphereLight('#dceeff', '#6e5b43', 0.5); scene.add(hem
 const sun = new THREE.DirectionalLight('#fff0d8', 3.4);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, {left:-110, right:110, top:110, bottom:-110, near:1, far:800});
-sun.shadow.bias = -0.00025; sun.shadow.normalBias = 0.035;     // akne ve "peter-panning" dengesi
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;      // akne ve "peter-panning" dengesi
 scene.add(sun, sun.target);
 const flash = new THREE.SpotLight('#fff4dc', 0, 45, 0.45, 0.5, 2); camera.add(flash); flash.position.set(0.3, -0.2, 0); flash.target.position.set(0, 0, -1); camera.add(flash.target);
 const carLamp = new THREE.SpotLight('#fff2d0', 0, 80, 0.5, 0.45, 2); scene.add(carLamp, carLamp.target);
@@ -785,9 +786,9 @@ let GLOW = 0;
 
 /* ── GRAFİK KALİTESİ ÖN AYARLARI: gölge çözünürlüğü, MSAA, bloom, görüş mesafesi, sis ── */
 const QUALITY = {
-  low:  {label:'Düşük',  pr:1,    shadow:1024, ext:75,  bloom:false, msaa:0, far:1500, fog:1.7,  lights:1, vegShadow:false, reeds:0.4},
-  mid:  {label:'Orta',   pr:1.25, shadow:2048, ext:110, bloom:true,  msaa:2, far:3200, fog:1.0,  lights:3, vegShadow:true,  reeds:1},
-  high: {label:'Yüksek', pr:2,    shadow:4096, ext:140, bloom:true,  msaa:4, far:4200, fog:0.85, lights:5, vegShadow:true,  reeds:1},
+  low:  {label:'Düşük',  pr:1,    shadow:1024, ext:75,  bloom:false, ao:false, msaa:0, far:1500, fog:1.7,  lights:1, vegShadow:false, reeds:0.4},
+  mid:  {label:'Orta',   pr:1.25, shadow:2048, ext:110, bloom:true,  ao:true,  msaa:2, far:3200, fog:1.0,  lights:3, vegShadow:true,  reeds:1},
+  high: {label:'Yüksek', pr:2,    shadow:4096, ext:140, bloom:true,  ao:true,  msaa:4, far:4200, fog:0.85, lights:5, vegShadow:true,  reeds:1},
 };
 const TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 && matchMedia('(hover: none)').matches;
 if (TOUCH) document.body.classList.add('touch');
@@ -796,17 +797,33 @@ let Q = QUALITY[qKey];
 // Post-processing zinciri: sahne → (bloom) → ton eşleme + sRGB çıkışı
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, {type:THREE.HalfFloatType, samples:Q.msaa}));
 composer.addPass(new RenderPass(scene, camera));
+// Ortam perdelemesi (GTAO): köşelere, bina diplerine ve eşyaların altına yumuşak temas gölgesi.
+const ao = new GTAOPass(scene, camera, 256, 256, undefined, {radius:1.4, distanceExponent:1.6, thickness:1.2, scale:1.1, samples:12, screenSpaceRadius:false}, {lumaPhi:10, depthPhi:2, normalPhi:3, radius:6, samples:16});
+ao.blendIntensity = 0.85;
+composer.addPass(ao);
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.4, 0.95); composer.addPass(bloom);
-// Canlılık: doygunluk + hafif kontrast (ton eşlemeden önce, doğrusal uzayda)
-const vibrance = new ShaderPass({uniforms:{tDiffuse:{value:null}, uSat:{value:1.24}, uCon:{value:1.06}},
+// Renk derecelendirme (ton eşlemeden önce, doğrusal uzayda): doygunluk, kontrast, gölgelerde serin / ışıkta sıcak ton,
+// hafif vinyet ve ince film greni (bantlaşmayı da kırar)
+const grade = new ShaderPass({uniforms:{tDiffuse:{value:null}, uSat:{value:1.12}, uCon:{value:1.1}, uWarm:{value:1}, uVig:{value:0.28}, uTime:{value:0}},
   vertexShader:'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader:'uniform sampler2D tDiffuse; uniform float uSat, uCon; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv); float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)); vec3 s = max(mix(vec3(l), c.rgb, uSat), 0.0); s = pow(s / 0.18, vec3(uCon)) * 0.18; gl_FragColor = vec4(s, c.a); }'});
-composer.addPass(vibrance);
+  fragmentShader:`uniform sampler2D tDiffuse; uniform float uSat, uCon, uWarm, uVig, uTime; varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){ vec4 c = texture2D(tDiffuse, vUv); vec3 x = max(c.rgb, 0.0);
+      float l = dot(x, vec3(0.2126, 0.7152, 0.0722));
+      x = max(mix(vec3(l), x, uSat), 0.0);
+      x = pow(x / 0.18, vec3(uCon)) * 0.18;
+      float t = smoothstep(0.02, 0.6, l);
+      x *= mix(vec3(0.98, 1.0, 1.03), vec3(1.04, 1.0, 0.95), t) * uWarm + vec3(1.0 - uWarm);
+      vec2 q = vUv - 0.5; x *= 1.0 - uVig * smoothstep(0.25, 0.95, dot(q, q) * 2.2);
+      x *= 1.0 + (hash(vUv * 1024.0 + fract(uTime) * 97.0) - 0.5) * 0.035;
+      gl_FragColor = vec4(x, c.a); }`});
+composer.addPass(grade);
 composer.addPass(new OutputPass());
 function resize(){ const pr = Math.min(window.devicePixelRatio || 1, Q.pr); renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight, false);
   composer.setPixelRatio(pr); composer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
 const TIME = {value:0};          // shader'lar için ortak zaman
+let PLAZA_MAT = null;            // şehir zemini malzemesi (yağmurda ıslanır)
 const TR = rng(1234);            // dokular için deterministik rastgele
 
 await progress(0.05, 'Arazi gürültüsü hazırlanıyor…');
@@ -985,7 +1002,10 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(3800, 48, 24), new THREE.Sha
 sky.frustumCulled = false; sky.renderOrder = -10; scene.add(sky);
 // PMREM: gökyüzünden prosedürel ortam haritası (araba boyası, cam ve metal yüzeyler gökyüzünü yansıtır)
 const pmrem = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene();
-envScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), sky.material));
+// Ortam ışığı için gökyüzünün doygunluğu azaltılmış kopyası: gölgeler mavimsi kalır ama "boya mavisi" olmaz
+const envSkyMat = new THREE.ShaderMaterial({uniforms:SKY, side:THREE.BackSide, depthWrite:false, fog:false, vertexShader:sky.material.vertexShader,
+  fragmentShader:SKY_FRAG.replace('gl_FragColor=vec4(col,1.);', 'col=mix(vec3(dot(col,vec3(.2126,.7152,.0722))),col,.5)*.9; gl_FragColor=vec4(col,1.);')});
+envScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), envSkyMat));
 let envRT = null, envT = -99, envAt = 0;
 function updateEnv(force){ const now = performance.now(); if (!force && Math.abs(DAY.t - envT) < 0.12 && now - envAt < 10000) return; envT = DAY.t; envAt = now;
   const old = envRT; envRT = pmrem.fromScene(envScene, 0.02, 0.1, 500); scene.environment = envRT.texture; if (old) old.dispose(); }
@@ -1137,7 +1157,7 @@ function mat(key, tile, o){ M[key] = new THREE.MeshStandardMaterial(Object.assig
 mat('concrete',3); mat('concreteP',3); mat('plaster',2); mat('trim',1); mat('brick',1.6); mat('adobe',2.5); mat('sandstone',2); mat('wood',1.5); mat('darkwood',1.5);
 mat('woodFloor',2); mat('woodPlank',1.5); mat('logWood',2); mat('bark',1.5); mat('tile',2); mat('stone',2.5); mat('roofTile',1); mat('thatch',1.5); mat('crate',1.5); mat('shelf',2); mat('awning',1.5);
 mat('metalSheet',1.2,{metalness:0.35, roughness:0.6}); mat('metalRoof',1.2,{metalness:0.35, roughness:0.6});
-const facadeMat = (F, tile) => { const m = new THREE.MeshPhysicalMaterial({map:F.map, emissive:'#ffffff', emissiveMap:F.emi, emissiveIntensity:0, roughness:1, metalness:1, roughnessMap:F.orm, metalnessMap:F.orm, normalMap:normalFromCanvas(F.map.image, 1.2), clearcoat:1, clearcoatRoughness:0.05, envMapIntensity:1.9}); m.userData.tile = tile; return m; };
+const facadeMat = (F, tile) => { const m = new THREE.MeshPhysicalMaterial({map:F.map, emissive:'#ffffff', emissiveMap:F.emi, emissiveIntensity:0, roughness:1, metalness:1, roughnessMap:F.orm, metalnessMap:F.orm, normalMap:normalFromCanvas(F.map.image, 1.2), clearcoat:0.2, clearcoatRoughness:0.25, envMapIntensity:1.15}); m.userData.tile = tile; return m; };
 M.facadeGlass = facadeMat(FG, 12); M.facadeApt = facadeMat(FA, 7); M.facadeBand = facadeMat(FB, 14);
 mat('signMarket',0,{emissive:new THREE.Color('#ffffff'), emissiveMap:TEX.signMarket, emissiveIntensity:0.3}); mat('rug',0);
 for (const k of ['scrTV','scrPC','scrPhone','scrTab']) mat(k,0,{emissive:new THREE.Color('#ffffff'), emissiveMap:TEX[k], emissiveIntensity:0.85, roughness:0.25});
@@ -1156,16 +1176,16 @@ M.tile.roughnessMap = roughFromCanvas(TEX.tile.image, 0.85, 0.12); M.tile.roughn
 M.woodFloor.roughnessMap = roughFromCanvas(TEX.woodFloor.image, 0.75, 0.35); M.woodFloor.roughness = 1;
 M.metalSheet.roughnessMap = roughFromCanvas(TEX.metalSheet.image, 0.75, 0.35); M.metalSheet.roughness = 1;
 // cilalı zeminler (iç mekan): fayans ve vernikli parke
-for (const k of ['tile', 'woodFloor']){ const o = M[k]; M[k] = new THREE.MeshPhysicalMaterial({map:o.map, normalMap:o.normalMap, roughnessMap:o.roughnessMap, roughness:0.55, clearcoat:1, clearcoatRoughness:0.06, envMapIntensity:1.5}); M[k].userData.tile = o.userData.tile; }
+for (const k of ['tile', 'woodFloor']){ const o = M[k]; M[k] = new THREE.MeshPhysicalMaterial({map:o.map, normalMap:o.normalMap, roughnessMap:o.roughnessMap, roughness:0.6, clearcoat:0.5, clearcoatRoughness:0.12, envMapIntensity:0.9}); M[k].userData.tile = o.userData.tile; }
 // Eşyalar için cilalı kopya: yüksek clearcoat, düşük pürüzlülük, güçlü yansıma (yayılan ışık senkronu updateSky'da)
 const GLOSS = new Map();
 function glossOf(m){ if (!m || m === M.glass || m.isMeshPhysicalMaterial) return m; let g = GLOSS.get(m);
   if (!g){ g = new THREE.MeshPhysicalMaterial({color:m.color, map:m.map, normalMap:m.normalMap, emissive:m.emissive, emissiveMap:m.emissiveMap, emissiveIntensity:m.emissiveIntensity,
-      metalness:Math.max(m.metalness, 0.05), roughness:Math.min(m.roughness, 0.2), clearcoat:1, clearcoatRoughness:0.04, envMapIntensity:1.8});
+      metalness:Math.max(m.metalness, 0.05), roughness:Math.min(m.roughness, 0.4), clearcoat:0.6, clearcoatRoughness:0.1, envMapIntensity:1.1});
     g.userData.tile = m.userData.tile; g.userData.src = m; GLOSS.set(m, g); } return g; }
 M.brick.roughness = 0.95; M.plaster.roughness = 0.92; M.concrete.roughness = 0.9;
 const PAINT = new Map();
-function paintMat(hex){ let m = PAINT.get(hex); if (!m){ m = new THREE.MeshPhysicalMaterial({color:hex, metalness:0.6, roughness:0.18, clearcoat:1, clearcoatRoughness:0.03, envMapIntensity:1.9}); m.userData.tile = 0; PAINT.set(hex, m); } return m; }
+function paintMat(hex){ let m = PAINT.get(hex); if (!m){ m = new THREE.MeshPhysicalMaterial({color:hex, metalness:0.15, roughness:0.35, clearcoat:1, clearcoatRoughness:0.04, envMapIntensity:1.1}); m.userData.tile = 0; PAINT.set(hex, m); } return m; }
 const COLM = new Map();
 function colMat(hex){ let m = COLM.get(hex); if (!m){ m = new THREE.MeshStandardMaterial({color:hex, roughness:0.75}); m.userData.tile = 0; COLM.set(hex, m); } return m; }
 const ghostMat = new THREE.MeshBasicMaterial({color:'#4fd18f', transparent:true, opacity:0.45, depthWrite:false});
@@ -1220,7 +1240,7 @@ const blockRect = (i, j) => ({x0:STREETS[i] + 8, x1:STREETS[i+1] - 8, z0:STREETS
         if (sg < 0){ g.fillRect(w2p(r - ST_W/2), sl, ST_W/2*k, 0.4*k); g.fillRect(sl, w2p(r), 0.4*k, ST_W/2*k); }
         else { g.fillRect(w2p(r), sl, ST_W/2*k, 0.4*k); g.fillRect(sl, w2p(r - ST_W/2), 0.4*k, ST_W/2*k); } } }
   });
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(S, S).rotateX(-Math.PI/2), new THREE.MeshPhysicalMaterial({map:tex, normalMap:normalFromCanvas(tex.image, 3), roughnessMap:roughFromCanvas(tex.image, 0.75, 0.3), roughness:1, clearcoat:0.6, clearcoatRoughness:0.14, envMapIntensity:1.25, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2}));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(S, S).rotateX(-Math.PI/2), PLAZA_MAT = new THREE.MeshPhysicalMaterial({map:tex, normalMap:normalFromCanvas(tex.image, 3), roughnessMap:roughFromCanvas(tex.image, 0.9, 0.6), roughness:1, clearcoat:0.06, clearcoatRoughness:0.4, envMapIntensity:0.55, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2}));
   m.position.y = CITY_Y + 0.02; m.receiveShadow = true; scene.add(m); }
 // Otoyol şeridi: spline boyunca üçgen şerit, asfalt dokulu (şerit çizgili)
 const roadTex = canvasTex(512, 1024, (g, w, h) => { noiseFill(g, w, h, '#3a3b3f', 0.14, 60000);
@@ -1231,7 +1251,7 @@ const roadTex = canvasTex(512, 1024, (g, w, h) => { noiseFill(g, w, h, '#3a3b3f'
   g.fillStyle = '#f1cf55'; g.fillRect(w/2 - 13, 0, 9, h); g.fillRect(w/2 + 4, 0, 9, h);
   g.fillStyle = 'rgba(60,60,60,.25)'; for (let n = 0; n < 1500; n++) g.fillRect(TR()*w, TR()*h, 2, 2); });
 roadTex.wrapS = THREE.ClampToEdgeWrapping;
-const roadMat = new THREE.MeshPhysicalMaterial({map:roadTex, normalMap:normalFromCanvas(roadTex.image, 3), roughnessMap:roughFromCanvas(roadTex.image, 0.72, 0.32), roughness:1, clearcoat:0.7, clearcoatRoughness:0.12, envMapIntensity:1.3, polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3});  // ıslak görünümlü cilalı asfalt
+const roadMat = new THREE.MeshPhysicalMaterial({map:roadTex, normalMap:normalFromCanvas(roadTex.image, 3), roughnessMap:roughFromCanvas(roadTex.image, 0.95, 0.7), roughness:1, clearcoat:0.08, clearcoatRoughness:0.4, envMapIntensity:0.6, polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3});  // ıslak görünümlü cilalı asfalt
 roadMat.normalMap.wrapS = roadMat.roughnessMap.wrapS = THREE.ClampToEdgeWrapping;
 for (const pts of HIGHWAYS){
   const n = pts.length, pos = new Float32Array(n*2*3), uv = new Float32Array(n*2*2), idx = []; let v = 0;
@@ -1599,7 +1619,7 @@ function updateLightHeads(){ const st = (lightGreen('NS') ? 'g' : lightYellow('N
 // AI ARAÇLAR (instanced): gövde, kabin, 4 teker, farlar, stoplar
 const NCAR = 46, CARS = [], CAR_COLS = ['#e8102e','#0a6cff','#ffc400','#f4f6f8','#11161f','#00b894','#8b5cf6','#ff5a00','#ff2d95','#14b8f0','#c7ccd2'];
 const carParts = [
-  {geo:new THREE.BoxGeometry(1.9, 0.72, 4.3).translate(0, 0.62, 0), mat:new THREE.MeshPhysicalMaterial({roughness:0.16, metalness:0.6, clearcoat:1, clearcoatRoughness:0.03, envMapIntensity:1.7}), local:[new THREE.Matrix4()], colored:true},
+  {geo:new THREE.BoxGeometry(1.9, 0.72, 4.3).translate(0, 0.62, 0), mat:new THREE.MeshPhysicalMaterial({roughness:0.35, metalness:0.15, clearcoat:1, clearcoatRoughness:0.04, envMapIntensity:1.1}), local:[new THREE.Matrix4()], colored:true},
   {geo:new THREE.BoxGeometry(1.7, 0.6, 2.2).translate(0, 1.27, -0.25), mat:new THREE.MeshPhysicalMaterial({color:'#1a2530', roughness:0.05, metalness:0.3, clearcoat:1, envMapIntensity:1.5}), local:[new THREE.Matrix4()]},
   {geo:new THREE.CylinderGeometry(0.36, 0.36, 0.3, 10).rotateZ(Math.PI/2), mat:STD('#151515'), local:[[-0.92,0.36,1.35],[0.92,0.36,1.35],[-0.92,0.36,-1.35],[0.92,0.36,-1.35]].map(p => new THREE.Matrix4().makeTranslation(...p))},
   {geo:new THREE.BoxGeometry(0.42, 0.15, 0.05), mat:new THREE.MeshBasicMaterial({color:'#fff6dc', toneMapped:false}), local:[[-0.6,0.68,2.16],[0.6,0.68,2.16]].map(p => new THREE.Matrix4().makeTranslation(...p))},
@@ -2324,9 +2344,9 @@ function rmat(type, k){ const key = type + k; let m = RMAT.get(key); if (m) retu
   const off = {polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-4 - k};
   if (type === 'dirt') m = new THREE.MeshStandardMaterial(Object.assign({map:RT.dirt, normalMap:RNM.dirt, roughness:0.96}, off));
   else m = new THREE.MeshPhysicalMaterial(Object.assign({map:type === 'city' ? roadTex : RT.highway, normalMap:type === 'city' ? roadMat.normalMap : RNM.highway, roughnessMap:type === 'city' ? roadMat.roughnessMap : null,
-    roughness:type === 'city' ? 1 : 0.35, clearcoat:0.7, clearcoatRoughness:0.12, envMapIntensity:1.3}, off));
+    roughness:type === 'city' ? 1 : 0.8, clearcoat:0.08, clearcoatRoughness:0.4, envMapIntensity:0.6}, off));
   RMAT.set(key, m); return m; }
-const M_SIDE = new THREE.MeshPhysicalMaterial({map:RT.side, normalMap:RNM.side, roughness:0.45, clearcoat:0.5, clearcoatRoughness:0.2, envMapIntensity:1.1, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2});
+const M_SIDE = new THREE.MeshPhysicalMaterial({map:RT.side, normalMap:RNM.side, roughness:0.85, clearcoat:0.05, clearcoatRoughness:0.4, envMapIntensity:0.55, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2});
 const M_CURB = new THREE.MeshStandardMaterial({color:'#b8b9bb', map:TEX.concrete, roughness:0.7, side:THREE.DoubleSide});
 const M_GRAV = new THREE.MeshStandardMaterial({map:RT.gravel, normalMap:RNM.gravel, roughness:0.95, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2});
 const M_DSKIRT = new THREE.MeshStandardMaterial({color:'#7a5f42', roughness:1, side:THREE.DoubleSide});
@@ -2424,7 +2444,7 @@ let JINFO = [];
 const juncRoot = new THREE.Group(); scene.add(juncRoot);
 const juncTex = canvasTex(256, 256, (g, w, h) => { noiseFill(g, w, h, '#313338', 0.12, 30000); g.strokeStyle = 'rgba(20,20,22,.35)'; g.lineWidth = 1.5;
   for (let i = 0; i < 6; i++){ g.beginPath(); let x = TR() * w, y = TR() * h; g.moveTo(x, y); for (let k = 0; k < 5; k++){ x += (TR() - 0.5) * 50; y += (TR() - 0.5) * 50; g.lineTo(x, y); } g.stroke(); } });
-const M_JUNC = new THREE.MeshPhysicalMaterial({map:juncTex, normalMap:normalFromCanvas(juncTex.image, 3), roughness:0.55, clearcoat:0.7, clearcoatRoughness:0.12, envMapIntensity:1.3, polygonOffset:true, polygonOffsetFactor:-6, polygonOffsetUnits:-12});
+const M_JUNC = new THREE.MeshPhysicalMaterial({map:juncTex, normalMap:normalFromCanvas(juncTex.image, 3), roughness:0.85, clearcoat:0.08, clearcoatRoughness:0.4, envMapIntensity:0.6, polygonOffset:true, polygonOffsetFactor:-6, polygonOffsetUnits:-12});
 M_JUNC.side = THREE.DoubleSide; RMAT.set('junc', M_JUNC);
 const M_JSIDE = M_SIDE.clone(); M_JSIDE.side = THREE.DoubleSide;
 const M_MARK = new THREE.MeshStandardMaterial({color:'#f3f3f0', roughness:0.45, polygonOffset:true, polygonOffsetFactor:-8, polygonOffsetUnits:-14, side:THREE.DoubleSide});
@@ -3162,8 +3182,9 @@ function updateHud(dt){
 function updateGame(dt, rdt){
   SPARK.update(dt); MIST.update(dt); updateTracers(rdt); updateKnock(dt); updateRunners(dt);
   W.fogCur = lerp(W.fogCur, W.fog, Math.min(1, rdt * 0.8)); W.rainCur = lerp(W.rainCur, W.rain, Math.min(1, rdt * 0.8)); updateRain(dt);
-  const wet = W.rainCur; roadMat.roughness = lerp(1, 0.4, wet); roadMat.clearcoatRoughness = lerp(0.12, 0.02, wet); roadMat.envMapIntensity = lerp(1.3, 2.2, wet);
-  for (const m of RMAT.values()) if (m.isMeshPhysicalMaterial){ m.clearcoatRoughness = lerp(0.12, 0.02, wet); m.envMapIntensity = lerp(1.3, 2.2, wet); }
+  const wet = W.rainCur; roadMat.roughness = lerp(1, 0.4, wet);   // kuru: mat asfalt · ıslak: ayna gibi parlar
+  for (const m of [roadMat, M_SIDE, M_JUNC, PLAZA_MAT, ...RMAT.values()]) if (m.isMeshPhysicalMaterial){ const d = m.userData.dry || (m.userData.dry = {cc:m.clearcoat, env:m.envMapIntensity});
+    m.clearcoat = lerp(d.cc, 0.9, wet); m.clearcoatRoughness = lerp(0.4, 0.03, wet); m.envMapIntensity = lerp(d.env, 1.8, wet); }
   if (AU.ctx) AU.rainG.gain.setTargetAtTime(wet * 0.05, AU.ctx.currentTime, 0.3);
   updateViewModel(rdt);
   if (!playOn()){ if (PHONE.open) togglePhone(false); if (G.garage){ G.garage = null; $('#garage').hidden = true; } polLight.intensity = 0; if (AU.ctx) AU.sirG.gain.setTargetAtTime(0, AU.ctx.currentTime, 0.1); return; }
@@ -3432,7 +3453,7 @@ function applyQuality(k){
   document.querySelectorAll('#qSeg button, #qSeg2 button').forEach(b => b.classList.toggle('on', b.dataset.q === k));
   sun.shadow.mapSize.set(Q.shadow, Q.shadow); Object.assign(sun.shadow.camera, {left:-Q.ext, right:Q.ext, top:Q.ext, bottom:-Q.ext}); sun.shadow.camera.updateProjectionMatrix();
   if (sun.shadow.map){ sun.shadow.map.dispose(); sun.shadow.map = null; }
-  bloom.enabled = Q.bloom;
+  bloom.enabled = Q.bloom; ao.enabled = Q.ao;
   for (const t of [composer.renderTarget1, composer.renderTarget2]){ if (t.samples !== Q.msaa){ t.samples = Q.msaa; t.dispose(); } }
   camera.far = Q.far; camera.updateProjectionMatrix(); sky.scale.setScalar(Math.min(1, Q.far * 0.9 / 3800));
   vegSets.forEach(s => s.mesh.castShadow = Q.vegShadow || s.mesh === carParts[0].mesh);
@@ -3466,7 +3487,7 @@ function loop(now){
   fpsN++; if ((fpsT += (now - (loop.prev || now)) / 1000) >= 0.5){ $('#fps').textContent = Math.round(fpsN / fpsT) + ' FPS'; fpsN = 0; fpsT = 0; } loop.prev = now;
   if (mode !== 'edit' && frame % 2 === 0) drawMini();
   if ((clockT += rdt) > 0.25){ clockT = 0; $('#clock').textContent = fmtTime(DAY.t); if (document.activeElement !== $('#tod')) $('#tod').value = DAY.t; drawMini(); updateBiome(); }
-  composer.render();
+  grade.uniforms.uTime.value = now * 0.001; composer.render();
 }
 await progress(1, 'Hazır');
 $('#load').classList.add('done');
