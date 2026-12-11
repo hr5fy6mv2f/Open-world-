@@ -1777,6 +1777,7 @@ const VEHICLE_PRESETS = {
   ford_mustang_gt: { name: "Ford Mustang GT V8", category: "Muscle", drivetrain: "RWD", mass: 1720, length: 4.811, width: 1.916, height: 1.397, wheelbase: 2.720, wheelRadius: 0.355, springRate: 45000, damping: 4600, maxSteer: 0.55, engineForce: 16800, brakeForce: 23500, frontWeightBias: 0.54, defaultColor: 0xdc2626 },
   // oyun içi özel araçlar (polis takibi ve çöl görevi) — aynı şema
   police_interceptor: { name: "Polis Aracı", category: "Police", drivetrain: "AWD", mass: 1900, length: 5.026, width: 1.930, height: 1.500, wheelbase: 2.950, wheelRadius: 0.365, springRate: 52000, damping: 5600, maxSteer: 0.56, engineForce: 18200, brakeForce: 25000, frontWeightBias: 0.53, defaultColor: 0xf4f6f8 },
+  sport_bike: { name: "Sport Motosiklet", category: "Motorcycle", drivetrain: "RWD", mass: 290, length: 2.08, width: 0.75, height: 1.15, wheelbase: 1.42, wheelRadius: 0.31, springRate: 22000, damping: 2400, maxSteer: 0.42, engineForce: 3000, brakeForce: 4600, frontWeightBias: 0.5, defaultColor: 0x111827 },
   desert_buggy: { name: "Çöl Buggy", category: "Buggy", drivetrain: "AWD", mass: 980, length: 3.600, width: 1.850, height: 1.600, wheelbase: 2.500, wheelRadius: 0.400, springRate: 26000, damping: 3200, maxSteer: 0.66, engineForce: 10200, brakeForce: 14000, frontWeightBias: 0.42, defaultColor: 0xf5b700 },
 };
 // Fizik verisinden türetilen oyun değerleri (eski arayüzlerin kullandığı alanlar: color, acc, vmax, grip, steer, dmgK)
@@ -1787,13 +1788,13 @@ for (const [k, P] of Object.entries(VEHICLE_PRESETS)){
   P.brake = P.brakeForce / P.mass * 1.6;
   P.grip = 6 + P.springRate / 10000 + (P.drivetrain === 'AWD' ? 0.8 : 0);
   P.steer = P.maxSteer; P.dmgK = 1500 / P.mass; P.offroad = P.drivetrain === 'AWD';
-  P.police = P.category === 'Police';
+  P.police = P.category === 'Police'; P.bike = P.category === 'Motorcycle';
 }
 const PK_ALIAS = {sedan:'bmw_m3_competition', spor:'porsche_911_gt3_rs', suv:'togg_t10x', taksi:'hyundai_i20_2025', pikap:'ford_ranger_raptor', muscle:'ford_mustang_gt', buggy:'desert_buggy', polis:'police_interceptor'};
 const pkOf = k => VEHICLE_PRESETS[k] ? k : PK_ALIAS[k] || 'bmw_m3_competition';
-const CIVIL = ['hyundai_i20_2025','ford_focus_st','togg_t10x','porsche_911_gt3_rs','bmw_m3_competition','subaru_wrx_sti','ford_ranger_raptor','ford_mustang_gt'];
+const CIVIL = ['sport_bike','hyundai_i20_2025','ford_focus_st','togg_t10x','porsche_911_gt3_rs','bmw_m3_competition','subaru_wrx_sti','ford_ranger_raptor','ford_mustang_gt'];
 const NCAR = 46, CARS = [], CAR_COLS = ['#e8102e','#0a6cff','#ffc400','#f4f6f8','#11161f','#00b894','#8b5cf6','#ff5a00','#ff2d95','#14b8f0','#c7ccd2'];
-let carParts = []; const AIM = {}; // AI trafik: ön ayar başına birleşik gerçek model (gövde + cam + iç mekân) → InstancedMesh (initAICars)
+let carParts = []; const AIM = {}, AIW = {}; const _wm = new THREE.Matrix4(), _wr = new THREE.Matrix4(); // AI trafik: ön ayar başına birleşik gerçek model (gövde + cam + iç mekân) → InstancedMesh (initAICars)
 const pickNext = (e) => { const opts = RN[e.b].out.filter(id => id !== e.rev); return RE[opts.length ? opts[(Math.random() * opts.length) | 0] : e.rev]; };
 { const Rc = rng(7), tmp = {};
   for (let i = 0, tries = 0; i < NCAR && tries < 4000; tries++){ const e = RE[(Rc() * RE.length) | 0], s = Rc() * e.len;
@@ -1859,6 +1860,8 @@ function updateLife(dt){
     c.pitch = lerp(c.pitch, -Math.atan(_tmp.dy), Math.min(1, dt * 5));
     _e.set(c.pitch, c.yaw, 0); _q.setFromEuler(_e); _m.compose(_v.set(c.x, c.y, c.z), _q, _one);
     const am = AIM[c.pk]; if (am) for (const cp of am) cp.mesh.setMatrixAt(c.slot, _m);
+    const aw = AIW[c.pk]; if (aw){ c.spin = ((c.spin || 0) + c.v * dt / aw.R) % (Math.PI * 2); _wr.makeRotationX(c.spin);
+      aw.lay.forEach(([wx, wz], j) => { _wm.makeTranslation(wx, aw.R, wz).multiply(_wr); aw.mesh.setMatrixAt(c.slot * aw.lay.length + j, _m2.multiplyMatrices(_m, _wm)); }); }
   }
   carParts.forEach(cp => cp.mesh.instanceMatrix.needsUpdate = true);
   // yayalar
@@ -1934,11 +1937,48 @@ const quadGeo = (a, b, c, d) => { const g = new THREE.BufferGeometry(); g.setAtt
 const CAR_TRIM = new THREE.MeshPhysicalMaterial({color:'#121417', metalness:0.2, roughness:0.45, clearcoat:0.4, clearcoatRoughness:0.2, envMapIntensity:0.8});
 const CAR_CHROME = new THREE.MeshStandardMaterial({color:'#d9dee4', metalness:1, roughness:0.12, envMapIntensity:1.6});
 const TIRE_M = new THREE.MeshStandardMaterial({color:'#121212', roughness:0.88}), RIM_M = new THREE.MeshStandardMaterial({color:'#b9c0c7', metalness:0.9, roughness:0.22, envMapIntensity:1.4});
-const RIM_DARK = new THREE.MeshStandardMaterial({color:'#24272c', metalness:0.85, roughness:0.3, envMapIntensity:1.2});
+const RIM_DARK = new THREE.MeshStandardMaterial({color:'#24272c', metalness:0.85, roughness:0.3, envMapIntensity:1.2}), RIM_GUN = new THREE.MeshStandardMaterial({color:'#6b7380', metalness:0.85, roughness:0.28, envMapIntensity:1.3});
 function profileGeo(pts, width, bevel = 0.04){ // yan profil (z,y) → genişlik boyunca ekstrüzyon, kenarlar yuvarlatılmış
   const sh = new THREE.Shape(); pts.forEach(([z, y], i) => i ? sh.lineTo(z, y) : sh.moveTo(z, y));
   const g = new THREE.ExtrudeGeometry(sh, {depth:Math.max(0.05, width - 2*bevel), bevelEnabled:bevel > 0, bevelThickness:bevel, bevelSize:bevel, bevelSegments:2, curveSegments:4});
   g.translate(0, 0, -(width - 2*bevel) / 2); g.rotateY(-Math.PI / 2); g.computeVertexNormals(); return g; }
+/* ── MOTOSİKLET GÖVDESİ: şasi, depo, sele, kuyruk, motor, egzoz, salıncak, dönen çatal + gidon, ön cam, sürücü ── */
+const RIDER_M = new THREE.MeshStandardMaterial({color:'#1b1e24', roughness:0.75}), SKIN_M = new THREE.MeshStandardMaterial({color:'#c99a77', roughness:0.8});
+function buildBikeBody(PR, color){
+  const g = new THREE.Group(), paint = paintMat(color), R = PR.wheelRadius, WB = PR.wheelbase, zF = WB / 2, zR = -WB / 2;
+  const add = (geo, m, x = 0, y = 0, z = 0, parent = g) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; parent.add(o); return o; };
+  const bx = (w, h, d, m, x, y, z, rx = 0, parent = g) => { const o = add(new THREE.BoxGeometry(w, h, d), m, x, y, z, parent); o.rotation.x = rx; return o; };
+  const seg = (a, b, t, m, parent = g) => { const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), o = add(new THREE.BoxGeometry(t, t, 1), m, 0, 0, 0, parent);
+    o.position.copy(A).add(B).multiplyScalar(0.5); o.scale.z = A.distanceTo(B); o.quaternion.setFromUnitVectors(_Z1, B.sub(A).normalize()); return o; };
+  const head = [0, R + 0.62, zF - 0.24];                                                        // direksiyon kafası
+  seg([0, R + 0.2, 0.05], head, 0.07, RIM_DARK); seg([0, R + 0.25, -0.25], [0, R + 0.62, 0.2], 0.06, RIM_DARK);   // şasi
+  seg([0, R, zR], [0, R + 0.18, -0.08], 0.08, RIM_DARK);                                        // salıncak
+  bx(0.32, 0.34, 0.46, INT_DARK, 0, R + 0.16, 0.06); bx(0.36, 0.1, 0.3, CAR_CHROME, 0, R + 0.02, 0.1);   // motor + karter
+  add(new THREE.CylinderGeometry(0.05, 0.06, 0.7, 10).rotateX(Math.PI / 2 - 0.25), CAR_CHROME, -0.15, R + 0.12, -0.45);   // egzoz
+  bx(0.34, 0.22, 0.52, paint, 0, R + 0.62, 0.12, 0.12);                                         // depo
+  bx(0.28, 0.08, 0.55, RIDER_M, 0, R + 0.55, -0.32, -0.05);                                    // sele
+  bx(0.22, 0.14, 0.42, paint, 0, R + 0.62, -0.72, -0.22); bx(0.14, 0.05, 0.03, M.tailLight, 0, R + 0.62, -0.93);   // kuyruk + stop
+  bx(0.4, 0.36, 0.34, paint, 0, R + 0.5, zF - 0.12, -0.35);                                     // ön kaporta
+  for (const s of [-1, 1]) bx(0.08, 0.3, 0.5, paint, s * 0.19, R + 0.3, 0.12);                  // yan kaportalar
+  // dönen çatal: gidon, ön çamurluk, far, ön cam (direksiyonla birlikte döner)
+  const steer = new THREE.Group(); steer.position.set(...head); g.add(steer);
+  for (const s of [-1, 1]) seg([s * 0.09, -0.62, 0.24], [s * 0.09, 0.02, 0], 0.045, CAR_CHROME, steer);
+  bx(0.62, 0.035, 0.035, INT_DARK, 0, 0.12, -0.08, 0, steer); for (const s of [-1, 1]) bx(0.12, 0.045, 0.045, RIDER_M, s * 0.31, 0.12, -0.08, 0, steer);
+  bx(0.18, 0.11, 0.06, M.lampShade, 0, -0.05, 0.22, 0, steer); bx(0.16, 0.05, 0.42, paint, 0, -0.36 - (R - 0.31), 0.36, 0.25, steer);
+  const ws = add(quadGeo([-0.15, 0.04, 0.22], [0.15, 0.04, 0.22], [0.12, 0.3, 0.08], [-0.12, 0.3, 0.08]), CAR_GLASS, 0, 0, 0, steer); ws.castShadow = false; ws.renderOrder = 3;
+  // sürücü (kask, mont, eldiven, bot) — yalnızca sürülürken görünür
+  const rider = new THREE.Group(); g.add(rider); const hip = [0, R + 0.66, -0.3], sh = [0, R + 1.12, 0.02], helmet = colMat('#e5e7eb');
+  seg(hip, sh, 0.32, RIDER_M, rider); add(new THREE.SphereGeometry(0.15, 14, 10), helmet, 0, R + 1.3, 0.12, rider);
+  bx(0.24, 0.07, 0.04, CAR_GLASS, 0, R + 1.3, 0.26, 0, rider);
+  for (const s of [-1, 1]){ seg([s * 0.18, sh[1] - 0.04, sh[2]], [s * 0.3, R + 0.75, zF - 0.32], 0.09, RIDER_M, rider); add(new THREE.SphereGeometry(0.05, 8, 6), RIDER_M, s * 0.31, R + 0.75, zF - 0.31, rider);
+    seg([s * 0.12, hip[1], hip[2]], [s * 0.2, R + 0.5, 0.18], 0.13, RIDER_M, rider); seg([s * 0.2, R + 0.5, 0.18], [s * 0.18, R + 0.12, -0.12], 0.1, RIDER_M, rider);
+    bx(0.1, 0.1, 0.24, INT_DARK, s * 0.18, R + 0.07, -0.06, 0, rider); }
+  g.traverse(o => { if (o.isMesh) o.userData.write = false; });
+  return {group:g, eye:new THREE.Vector3(0, R + 1.32, 0.28), wheel:steer, rider};
+}
+// tekerlek jant kolları: dönüş gözle görülsün diye (6 kollu yıldız + bijon)
+function spokeGeo(R, tw){ const gs = []; for (let k = 0; k < 3; k++) gs.push(new THREE.BoxGeometry(tw + 0.03, R * 1.22, R * 0.13).rotateX(k * Math.PI / 3));
+  return mergeGeos(gs); }
 function buildCabin(PR, g, k){ // araç içi: taban, koltuklar, torpido, gösterge, ekran, direksiyon, orta konsol, kapı döşemeleri, tavan döşemesi
   const {Wd, Hh, R, clr, belt, zA, zB, zC, zD, zCabF, zCabR, cw, buggy, add, bx} = k, [seatC, accC] = INT_COL[PR.category] || INT_COL['Sport Sedan'], seatM = colMat(seatC), accM = colMat(accC);
   const floorY = clr + 0.14, seatY = Math.min(floorY + 0.32, Hh - 0.98), dx = cw * 0.25, zS = zA - Math.max(1.15, (zA - zD) * 0.45), zR2 = zS - 0.9, flat = o => { o.castShadow = false; return o; };
@@ -2055,16 +2095,21 @@ function buildCarBody(PR, color){
    ║ 13) SÜRÜLEBİLİR ARABA: ön ayar fiziği, eğime uyum, çarpışma      ║
    ╚══════════════════════════════════════════════════════════════════╝ */
 const DCARS = [];
+function wheelLayout(PR){ const tw = PR.bike ? 0.17 : clamp(PR.width * 0.13, 0.22, 0.32) + (PR.offroad ? 0.04 : 0), track = PR.width / 2 - tw / 2 + 0.02, wb = PR.wheelbase / 2;
+  return {tw, list:PR.bike ? [[0, wb], [0, -wb]] : [[-track, wb], [track, wb], [-track, -wb], [track, -wb]]}; }
+function wheelGeos(PR){ // lastik + koyu jant içi (fren diski) + parlak jant kolları + göbek → dönüş net görünür
+  const R = PR.wheelRadius, {tw} = wheelLayout(PR), dark = PR.category === 'Supercar' || PR.category === 'Muscle' || PR.offroad;
+  return [[new THREE.CylinderGeometry(R, R, tw, 20).rotateZ(Math.PI/2), TIRE_M], [new THREE.CylinderGeometry(R * 0.64, R * 0.64, tw + 0.01, 14).rotateZ(Math.PI/2), INT_DARK],
+    [spokeGeo(R, tw), dark ? RIM_GUN : RIM_M], [new THREE.CylinderGeometry(R * 0.66, R * 0.66, tw + 0.025, 18, 1, true).rotateZ(Math.PI/2), dark ? RIM_GUN : RIM_M],
+    [new THREE.CylinderGeometry(R * 0.16, R * 0.16, tw + 0.05, 6).rotateZ(Math.PI/2), CAR_CHROME]]; }
 function makeDriveCar(color, x, z, yaw, pk = 'bmw_m3_competition'){ pk = pkOf(pk); const PR = VEHICLE_PRESETS[pk]; color = color || PR.color;
   const root = new THREE.Group(), tilt = new THREE.Group(), body = new THREE.Group(); root.add(tilt); tilt.add(body);
-  const cb = buildCarBody(PR, color); body.add(cb.group);
-  const R = PR.wheelRadius, tw = clamp(PR.width * 0.13, 0.22, 0.32) + (PR.offroad ? 0.04 : 0), track = PR.width / 2 - tw / 2 + 0.02, wb = PR.wheelbase / 2;
-  const tire = new THREE.CylinderGeometry(R, R, tw, 20).rotateZ(Math.PI/2), rim = new THREE.CylinderGeometry(R * 0.64, R * 0.64, tw + 0.02, 10).rotateZ(Math.PI/2), hub = new THREE.CylinderGeometry(R * 0.2, R * 0.2, tw + 0.04, 6).rotateZ(Math.PI/2);
-  const rimM = PR.category === 'Supercar' || PR.category === 'Muscle' || PR.offroad ? RIM_DARK : RIM_M, wheels = [];
-  for (const [wx, wz] of [[-track, wb], [track, wb], [-track, -wb], [track, -wb]]){ const pivot = new THREE.Group(), spin = new THREE.Group(); pivot.position.set(wx, R, wz);
-    spin.add(new THREE.Mesh(tire, TIRE_M), new THREE.Mesh(rim, rimM), new THREE.Mesh(hub, CAR_CHROME)); spin.children.forEach(m => m.castShadow = true); pivot.add(spin); tilt.add(pivot); wheels.push({pivot, spin, front:wz > 0, wx, wz}); }
+  const cb = PR.bike ? buildBikeBody(PR, color) : buildCarBody(PR, color); body.add(cb.group);
+  const R = PR.wheelRadius, {tw, list:WL} = wheelLayout(PR), WG = wheelGeos(PR), wheels = [];
+  for (const [wx, wz] of WL){ const pivot = new THREE.Group(), spin = new THREE.Group(); pivot.position.set(wx, R, wz);
+    for (const [geo, m] of WG) spin.add(new THREE.Mesh(geo, m)); spin.children.forEach(m => m.castShadow = true); pivot.add(spin); tilt.add(pivot); wheels.push({pivot, spin, front:wz > 0, wx, wz}); }
   scene.add(root);
-  const c = {root, tilt, body, wheels, pos:new THREE.Vector3(x, carGround(x, z), z), yaw, vx:0, vz:0, vy:0, steer:0, pitch:0, roll:0, susP:0, susR:0, susY:0, lastVF:0, slip:0, air:false, color, spinA:0, pk, pr:PR, dmg:0, dmgIn:0, neon:null, police:PR.police, eye:cb.eye, swheel:cb.wheel};
+  const c = {root, tilt, body, wheels, pos:new THREE.Vector3(x, carGround(x, z), z), yaw, vx:0, vz:0, vy:0, steer:0, pitch:0, roll:0, susP:0, susR:0, susY:0, lastVF:0, slip:0, air:false, color, spinA:0, pk, pr:PR, dmg:0, dmgIn:0, neon:null, police:PR.police, eye:cb.eye, swheel:cb.wheel, rider:cb.rider || null, lean:0, gRot:0};
   c.root.position.copy(c.pos); c.root.rotation.y = yaw; DCARS.push(c); return c;
 }
 function onRoadish(x, z){ // asfalt mı? şehir merkezi, otoyol ya da çizilen yollar
@@ -2078,10 +2123,13 @@ const AI_GLOW = new THREE.MeshBasicMaterial({vertexColors:true, toneMapped:false
 const AI_PAINT = new THREE.MeshPhysicalMaterial({color:'#ffffff', metalness:0.2, roughness:0.18, clearcoat:1, clearcoatRoughness:0.03, envMapIntensity:1.5});
 function initAICars(){
   const byPk = {}; CARS.forEach(c => (byPk[c.pk] = byPk[c.pk] || []).push(c)); const white = paintMat('#ffffff'), _c = new THREE.Color();
-  for (const pk in byPk){ const list = byPk[pk], PR = VEHICLE_PRESETS[pk], root = new THREE.Group(), cb = buildCarBody(PR, '#ffffff'); root.add(cb.group);
-    const R = PR.wheelRadius, tw = clamp(PR.width * 0.13, 0.22, 0.32) + (PR.offroad ? 0.04 : 0), track = PR.width / 2 - tw / 2 + 0.02;
-    for (const [wx, wz] of [[-track, 1], [track, 1], [-track, -1], [track, -1]]){ for (const [geo, m] of [[new THREE.CylinderGeometry(R, R, tw, 16).rotateZ(Math.PI/2), TIRE_M], [new THREE.CylinderGeometry(R * 0.64, R * 0.64, tw + 0.02, 10).rotateZ(Math.PI/2), RIM_M]]){
-      const o = new THREE.Mesh(geo, m); o.position.set(wx, R, wz * PR.wheelbase / 2); root.add(o); } }
+  for (const pk in byPk){ const list = byPk[pk], PR = VEHICLE_PRESETS[pk], root = new THREE.Group(), cb = PR.bike ? buildBikeBody(PR, '#ffffff') : buildCarBody(PR, '#ffffff'); root.add(cb.group);
+    // tekerlekler ayrı InstancedMesh: her araç kendi hızıyla döndürür
+    { const wr = new THREE.Group(); for (const [geo, m] of wheelGeos(PR)) wr.add(new THREE.Mesh(geo, m)); wr.updateMatrixWorld(true); const wl = [];
+      wr.traverse(o => { if (!o.isMesh) return; let g = o.geometry.clone(); if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); _c.copy(o.material.color); const n = g.attributes.position.count, col = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++){ col[i*3] = _c.r; col[i*3+1] = _c.g; col[i*3+2] = _c.b; } g.setAttribute('color', new THREE.BufferAttribute(col, 3)); wl.push(g); o.geometry.dispose(); });
+      const lay = wheelLayout(PR).list, wm = new THREE.InstancedMesh(mergeAttrs(wl), AI_SOLID, list.length * lay.length); wm.frustumCulled = false; wm.castShadow = true; wm.receiveShadow = true; wm.userData.aiCar = true;
+      scene.add(wm); carParts.push({mesh:wm}); AIW[pk] = {mesh:wm, lay, R:PR.wheelRadius}; }
     root.updateMatrixWorld(true); const B = {paint:[], glass:[], solid:[], glow:[]};
     root.traverse(o => { if (!o.isMesh) return; const m = o.material; let g = o.geometry.clone().applyMatrix4(o.matrixWorld); if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv');
       let k = m === white ? 'paint' : m.userData.isGlass ? 'glass' : (m.isMeshBasicMaterial || (m.emissive && m.emissive.getHex() && m.emissiveIntensity > 0.5)) ? 'glow' : 'solid';
@@ -2109,7 +2157,7 @@ function updateCar(c, dt, input){
   const thr = input.f, hb = input.hb, ground = !c.air;
   // eğim (yer çekimi bileşeni)
   const PR = c.pr, dead = c.dmg >= 100, WB = PR.wheelbase, hw = WB / 2 + 0.1, hf = carGround(c.pos.x + fx*hw, c.pos.z + fz*hw), hbk = carGround(c.pos.x - fx*hw, c.pos.z - fz*hw), slope = (hf - hbk) / (2*hw);
-  const vF0 = vF, DT = PR.drivetrain, fwb = PR.frontWeightBias, wet = W.rainCur > 0.5;
+  const vF0 = vF, DT = PR.bike ? 'BIKE' : PR.drivetrain, fwb = PR.frontWeightBias, wet = W.rainCur > 0.5, yaw0 = c.yaw;
   // yol dışı: şehir/yol zemini değilse arka-çekişliler daha az tutar; AWD neredeyse etkilenmez
   const rough = ground && !onRoadish(c.pos.x, c.pos.z), surf = rough ? (DT === 'AWD' ? 0.92 : DT === 'FWD' ? 0.78 : 0.72) : 1;
   if (ground){
@@ -2157,14 +2205,22 @@ function updateCar(c, dt, input){
   }
   c.pos.x = clamp(c.pos.x, -HALF + 4, HALF - 4); c.pos.z = clamp(c.pos.z, -HALF + 4, HALF - 4);
   // dikey: tekerlek yükseklikleri → zemin, pitch/roll; tepeden fırlayınca havada kalır
-  const w = c.wheels.map(({wx:lx, wz:lz}) => carGround(c.pos.x + nfx*lz + nfz*lx, c.pos.z + nfz*lz - nfx*lx)), trk = Math.abs(c.wheels[0].wx) * 2;
-  const gy = Math.max((w[0] + w[1] + w[2] + w[3]) / 4, -1.2);
-  if (!c.air){ const req = (gy - c.pos.y) / Math.max(dt, 1e-3); if (req < c.vy - 26*dt && Math.hypot(c.vx, c.vz) > 9){ c.air = true; c.vy -= 22*dt; c.pos.y += c.vy*dt; } else { c.vy = clamp(req, -30, 30); c.pos.y = gy; } }
-  else { c.vy -= 22*dt; c.pos.y += c.vy*dt; if (c.pos.y <= gy){ c.pos.y = gy; c.air = false; c.vy = 0; } }
-  if (!c.air){ c.pitch = lerp(c.pitch, Math.atan2((w[2] + w[3]) - (w[0] + w[1]), 2*WB), Math.min(1, dt*10)); c.roll = lerp(c.roll, Math.atan2((w[1] + w[3]) - (w[0] + w[2]), 2*trk), Math.min(1, dt*10)); }
-  c.root.position.copy(c.pos); c.root.rotation.y = c.yaw; c.tilt.rotation.set(c.pitch, 0, c.roll);
-  if (c.body){ c.body.rotation.set(c.air ? 0 : c.susP, 0, c.air ? 0 : c.susR); c.body.position.y = c.air ? 0.04 : 0; } // yay üstü kütle (gövde) tekerlerden bağımsız yatar
-  c.spinA += vF * dt / PR.wheelRadius; if (c.swheel) c.swheel.rotation.z = c.steer * 5; c.wheels.forEach(wh => { wh.spin.rotation.x = c.spinA; if (wh.front) wh.pivot.rotation.y = -c.steer; });
+  const w = c.wheels.map(({wx:lx, wz:lz}) => carGround(c.pos.x + nfx*lz + nfz*lx, c.pos.z + nfz*lz - nfx*lx)), trk = Math.max(0.3, Math.abs(c.wheels[0].wx) * 2);
+  const gy = Math.max(w.reduce((a, b) => a + b, 0) / w.length, -1.2), sp = Math.hypot(c.vx, c.vz);
+  if (!c.air){ const req = (gy - c.pos.y) / Math.max(dt, 1e-3); if (req < c.vy - 26*dt && sp > 9){ c.air = true;
+      // GTA tarzı "dağ fırlatması": dağdan hızla inerken tümsekten kopunca araç gökyüzüne fırlar
+      if (c === car && sp > 11 && (c.desc || 0) > 1.2 && !(c.gCool > 0) && biomeW(c.pos.x, c.pos.z).m > 0.3){ c.glitch = 1; c.vy = 28 + sp * 0.9; c.gSpin = (Math.random() < 0.5 ? -1 : 1) * (2.5 + Math.random() * 3); toast('DAĞ FIRLATMASI! 🚀'); if (typeof sfxCash === 'function') sfxCash(); }
+      c.vy -= 22*dt; c.pos.y += c.vy*dt; } else { c.vy = clamp(req, -30, 30); c.pos.y = gy; c.desc = lerp(c.desc || 0, -c.vy, Math.min(1, dt * 1.5)); } } // desc: ortalama iniş hızı (dağdan aşağı sürüş)
+  else { c.vy -= (c.glitch ? 10 : 22)*dt; c.pos.y += c.vy*dt; if (c.glitch) c.gRot += c.gSpin * dt;
+    if (c.pos.y <= gy){ c.pos.y = gy; c.air = false; c.vy = 0; if (c.glitch){ c.glitch = 0; c.gRot = 0; c.gCool = 2.5; } } }
+  if (c.gCool > 0) c.gCool -= dt;
+  if (!c.air){ if (PR.bike){ const yr = (c.yaw - yaw0) / Math.max(dt, 1e-3); // motosiklet: iki teker → eğim, virajda içe yatma
+      c.pitch = lerp(c.pitch, Math.atan2(w[1] - w[0], WB), Math.min(1, dt*10)); c.lean = lerp(c.lean, clamp(Math.atan(-yr * vF / 9.8), -0.7, 0.7), Math.min(1, dt*6)); c.roll = c.lean; }
+    else { c.pitch = lerp(c.pitch, Math.atan2((w[2] + w[3]) - (w[0] + w[1]), 2*WB), Math.min(1, dt*10)); c.roll = lerp(c.roll, Math.atan2((w[1] + w[3]) - (w[0] + w[2]), 2*trk), Math.min(1, dt*10)); } }
+  c.root.position.copy(c.pos); c.root.rotation.y = c.yaw; c.tilt.rotation.set(c.pitch + (c.gRot || 0), 0, c.roll + (c.gRot || 0) * 0.35);
+  if (c.body){ c.body.rotation.set(c.air ? 0 : c.susP, 0, c.air || PR.bike ? 0 : c.susR); c.body.position.y = c.air ? 0.04 : 0; } // yay üstü kütle (gövde) tekerlerden bağımsız yatar
+  if (c.rider) c.rider.visible = c === car || sp > 0.5;
+  c.spinA += vF * dt / PR.wheelRadius; if (c.swheel){ if (PR.bike) c.swheel.rotation.y = -c.steer; else c.swheel.rotation.z = c.steer * 5; } c.wheels.forEach(wh => { wh.spin.rotation.x = c.spinA; if (wh.front) wh.pivot.rotation.y = -c.steer; });
   return vF;
 }
 initAICars();
@@ -3243,7 +3299,7 @@ function stuntCam(){ const st = G.stunt, fx = Math.sin(car.yaw), fz = Math.cos(c
 
 /* ── 25f) AKILLI TRAFİK yardımcıları + ARAÇ ÇALMA ───────────────────── */
 function nearestAI(maxD){ let best = null, bd = maxD * maxD; for (const c of CARS){ if (c.dead) continue; const d = (c.x - P.pos.x)**2 + (c.z - P.pos.z)**2; if (d < bd){ bd = d; best = c; } } return best; }
-function zeroAI(c){ for (const cp of AIM[c.pk] || []){ cp.mesh.setMatrixAt(c.slot, ZERO); cp.mesh.instanceMatrix.needsUpdate = true; } }
+function zeroAI(c){ for (const cp of AIM[c.pk] || []){ cp.mesh.setMatrixAt(c.slot, ZERO); cp.mesh.instanceMatrix.needsUpdate = true; } const aw = AIW[c.pk]; if (aw){ aw.lay.forEach((_, j) => aw.mesh.setMatrixAt(c.slot * aw.lay.length + j, ZERO)); aw.mesh.instanceMatrix.needsUpdate = true; } }
 function respawnAI(c){ for (let t = 0; t < 40; t++){ const e = RE[(Math.random() * RE.length) | 0], s = Math.random() * e.len; edgeAt(e, s, _tmp); if (Math.hypot(_tmp.x - P.pos.x, _tmp.z - P.pos.z) < 140) continue;
     Object.assign(c, {e, s, v:0, x:_tmp.x, y:_tmp.y, z:_tmp.z, yaw:Math.atan2(_tmp.dx, _tmp.dz), dead:false, st:0, stT:0, lat:0, avT:0, pe:null}); c.next = pickNext(e); return; } c.respawn = 5; }
 function onCarBump(c, o){ if (c !== car && !c.police) return; if (o.bumpT > 0) return; const sp = Math.hypot(c.vx, c.vz); if (sp < 2.5) return; o.bumpT = 3;
