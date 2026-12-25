@@ -38,11 +38,14 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
 #stick{width:136px;height:136px;border-radius:50%;border:2px solid var(--line);background:radial-gradient(#1b202b,#0d1016);position:relative;touch-action:none;flex:none}
 #stick::after{content:"";position:absolute;inset:24px;border-radius:50%;border:1px dashed #3a4152}
 #knob{position:absolute;width:56px;height:56px;left:38px;top:38px;border-radius:50%;background:#2b3242;border:2px solid var(--amber);z-index:2;pointer-events:none}
+#bSneak{grid-column:1;grid-row:2}
+#bSneak[aria-pressed=true]{background:#1f3a37;border-color:var(--teal);color:#8fe8dc}
+#app.nomove #bSneak{display:none}
 #btns{display:grid;grid-template-columns:auto auto;gap:8px;justify-items:end;align-items:center}
-.act-btn{width:78px;height:78px;border-radius:50%;font:bold 12px var(--mono);padding:4px}
-#bInteract{border-color:var(--amber);grid-row:span 2;width:92px;height:92px;grid-column:2}
+.act-btn{width:72px;height:72px;border-radius:50%;font:bold 12px var(--mono);padding:4px}
+#bInteract{border-color:var(--amber);grid-row:1;width:92px;height:92px;grid-column:2}
 #bHide{grid-column:1;grid-row:1}
-#bCase{grid-column:1;grid-row:2;width:78px;height:48px;border-radius:12px;font:bold 12px var(--mono)}
+#bCase{grid-column:2;grid-row:2;width:92px;height:52px;border-radius:12px;font:bold 12px var(--mono)}
 .ready{box-shadow:0 0 0 3px #e3a94a55,0 0 18px #e3a94a88}
 #app.nomove #stick,#app.nomove #bInteract,#app.nomove #bHide{display:none}
 #app.nomove #controls{justify-content:center}
@@ -116,13 +119,34 @@ select,input[type=color]{font:inherit;font-size:16px;background:var(--panel);col
 input[type=color]{width:64px}
 input[type=checkbox]{width:26px;height:26px;accent-color:var(--amber)}
 input[type=range]{width:48%;accent-color:var(--amber);height:36px}
+#saves{z-index:29}
+.slot{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:10px 0}
+.slot div{flex:1;min-width:0}.slot b{font-weight:400;font-size:17px;display:block}.slot small{color:var(--dim);font:11px var(--mono);display:block;line-height:1.5}
+.slot button{padding:8px 12px}
+button:disabled{opacity:.35;cursor:default}
+.fileRow{margin-top:14px}.fileRow button{flex:1}
+#saveMsg{min-height:24px;color:var(--amber);margin-top:8px}
+.note{color:var(--dim);font-size:13px;line-height:1.5;margin-top:14px}
+#cine{position:absolute;inset:0;z-index:18;display:none;flex-direction:column;justify-content:flex-end;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#cine.on{display:flex}
+#app.incine #hud,#app.incine #controls,#app.incine #toast,#app.incine #board{visibility:hidden}
+#app.incine #hud,#app.incine #controls{display:none}
+#app.incine .bars::before,#app.incine .bars::after{height:11%}
+#cineBox{margin:0 auto;width:100%;max-width:560px;text-align:center;padding:14px 18px 22px;min-height:22%;background:linear-gradient(#0000,#000d 35%);animation:rise .6s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+#cineWho{color:var(--amber);font-style:italic;font-size:14px;margin-bottom:4px}
+#cineText{font-size:19px;line-height:1.45;text-shadow:0 1px 4px #000}
+#cineBox small{display:block;margin-top:10px;font:10px var(--mono);letter-spacing:.2em;color:var(--dim);text-transform:uppercase}
+#bSkip{position:absolute;right:12px;top:calc(12px + env(safe-area-inset-top));background:#000a;font:12px var(--mono);z-index:2}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+@keyframes flash{0%{opacity:.85}100%{opacity:0}}
 </style>
 </head>
 <body>
 <div id="app" class="nomove intitle">
   <header id="hud">
     <div class="row"><span id="actName">Residue</span>
-      <span class="row"><span id="timer"></span><button class="icon" id="bMute" aria-label="Toggle sound">SND</button><button class="icon" id="bGear" aria-label="Settings">⚙</button></span></div>
+      <span class="row"><span id="timer"></span><button class="icon" id="bMute" aria-label="Toggle sound">SND</button><button class="icon" id="bSave" aria-label="Save and load">SAVE</button><button class="icon" id="bGear" aria-label="Settings">⚙</button></span></div>
     <div id="objective"></div>
     <div class="meters">
       <div class="meter"><span>MEMORY</span><span class="bar"><i id="stabBar"></i></span><span id="stabNum">100</span></div>
@@ -141,6 +165,7 @@ input[type=range]{width:48%;accent-color:var(--amber);height:36px}
     <div id="stick" aria-label="Movement stick"><div id="knob"></div></div>
     <div id="btns">
       <button class="act-btn" id="bHide">HIDE</button>
+      <button class="act-btn" id="bSneak" aria-pressed="false">SNEAK</button>
       <button id="bCase">CASE FILE</button>
       <button class="act-btn" id="bInteract">INTERACT</button>
     </div>
@@ -153,8 +178,10 @@ input[type=range]{width:48%;accent-color:var(--amber);height:36px}
     <p>You remember running. You remember your brother. Be careful how much you trust either.</p>
     <button class="primary" id="bNew">New case</button>
     <button id="bCont" hidden>Continue</button>
+    <button id="bLoad" hidden>Load game</button>
+    <button id="bImport">Import a save file</button>
     <button id="bSet">Settings and appearance</button>
-    <p class="keys">Touch: stick walks and turns, swipe the view to look, push lightly to sneak.<br>Keys: WASD move, arrows or mouse drag to look, Shift sneak, E interact, Space hide, Tab case file.</p>
+    <p class="keys">Touch: stick to walk, swipe the view to look, SNEAK to walk quietly.<br>Keys: WASD walk, arrows or mouse drag to look, C sneak, E interact, Space hide, Tab case file.</p>
   </div>
   <div class="overlay" id="settings" role="dialog" aria-modal="true"><div class="wrap">
     <div class="row"><h2>Settings</h2><button id="bSetClose">Done</button></div>
@@ -168,6 +195,7 @@ input[type=range]{width:48%;accent-color:var(--amber);height:36px}
     <label>Surface relief<input type="checkbox" id="sBump"></label>
     <label>Film grain and static<input type="checkbox" id="sGrain"></label>
     <label>Frame-rate counter<input type="checkbox" id="sFps"></label>
+    <label>Stick left and right<select id="sStick"><option value="move">Sidestep</option><option value="turn">Turn</option></select></label>
     <label>Look sensitivity<input type="range" id="sCam" min="0.4" max="2" step="0.1"></label>
     <h3>Sound and feel</h3>
     <label>Master volume<input type="range" id="sVol" min="0" max="1" step="0.05"></label>
@@ -179,6 +207,20 @@ input[type=range]{width:48%;accent-color:var(--amber);height:36px}
     <label>Skin<input type="color" id="sSkin"></label>
     <label>Fedora<input type="checkbox" id="sHat"></label>
   </div></div>
+  <div class="overlay" id="saves" role="dialog" aria-modal="true"><div class="wrap">
+    <div class="row"><h2>Save files</h2><button id="bSaveClose">Close</button></div>
+    <div id="slotList"></div>
+    <p id="saveMsg" aria-live="polite"></p>
+    <div class="row fileRow"><button id="bExport">Export save file</button><button id="bImport2">Import save file</button></div>
+    <button id="bQuit" style="width:100%;margin-top:8px">Quit to title</button>
+    <p class="note">The game autosaves as you play. Saves stay in this browser; export a file to keep a copy or move it to another device.</p>
+  </div></div>
+  <input type="file" id="fileIn" accept=".json,application/json" hidden>
+  <div id="cine">
+    <div id="flash"></div>
+    <button id="bSkip">Skip ▸▸</button>
+    <div id="cineBox" aria-live="polite"><div id="cineWho"></div><div id="cineText"></div><small>Tap to continue</small></div>
+  </div>
   <div class="overlay on" id="loader">
     <div class="kicker">CASE FILE 44-K</div>
     <h1>RESIDUE</h1>
@@ -332,6 +374,17 @@ function loadMap(name,theme){
 const tile=(x,y)=>{const w=G.world,c=Math.floor(x/T),r=Math.floor(y/T);return r<0||c<0||r>=w.h||c>=w.w?"#":w.rows[r][c]};
 const solid=ch=>ch==="#"||ch==="c";
 function blocked(x,y,r){return solid(tile(x-r,y-r))||solid(tile(x+r,y-r))||solid(tile(x-r,y+r))||solid(tile(x+r,y+r))}
+/* round body against square walls: you slide around corners instead of catching on them */
+const BODY=8;
+function pushOut(){
+  for(let pass=0;pass<2;pass++)for(let r=Math.floor((P.y-BODY)/T);r<=Math.floor((P.y+BODY)/T);r++)for(let c=Math.floor((P.x-BODY)/T);c<=Math.floor((P.x+BODY)/T);c++){
+    if(!solid(tile(c*T+1,r*T+1)))continue;
+    const dx=P.x-clamp(P.x,c*T,(c+1)*T),dy=P.y-clamp(P.y,r*T,(r+1)*T),d=Math.hypot(dx,dy);
+    if(d>0&&d<BODY){P.x+=dx/d*(BODY-d);P.y+=dy/d*(BODY-d)}
+    else if(d===0){const out=[[c*T-BODY-P.x,0],[(c+1)*T+BODY-P.x,0],[0,r*T-BODY-P.y],[0,(r+1)*T+BODY-P.y]].sort((a,b)=>Math.abs(a[0]+a[1])-Math.abs(b[0]+b[1]))[0];P.x+=out[0];P.y+=out[1]}
+  }
+}
+function walk(dx,dy){const n=Math.max(1,Math.ceil(Math.hypot(dx,dy)/3));for(let i=0;i<n;i++){P.x+=dx/n;P.y+=dy/n;pushOut()}}
 function los(a,b){const d=dist(a,b),n=Math.ceil(d/6);for(let i=1;i<n;i++){if(solid(tile(a.x+(b.x-a.x)*i/n,a.y+(b.y-a.y)*i/n)))return false}return true}
 function inCone(g,pt,range=g.range){const d=dist(g,pt);if(d>range)return false;
   let a=Math.atan2(pt.y-g.y,pt.x-g.x)-g.face;a=Math.atan2(Math.sin(a),Math.cos(a));return Math.abs(a)<g.fov&&los(g,pt)}
@@ -376,11 +429,11 @@ function ask(who,text,choices){
 }
 function talk(lines,done){const next=i=>i>=lines.length?done&&done():ask(lines[i][0],lines[i][1],[["Continue",()=>next(i+1)]]);next(0)}
 
-function addClue(id){if(G.clues.includes(id))return;G.clues.push(id);Snd.clue();buzz([20,40,20]);toast("Case file: "+CLUES[id][0]);$("bCase").classList.add("ready");setTimeout(()=>$("bCase").classList.remove("ready"),2000)}
+function addClue(id){if(G.clues.includes(id))return;G.clues.push(id);setTimeout(autosave,0);Snd.clue();buzz([20,40,20]);toast("Case file: "+CLUES[id][0]);$("bCase").classList.add("ready");setTimeout(()=>$("bCase").classList.remove("ready"),2000)}
 const turned=new Set();
 const clueName=id=>CLUES[id][turned.has(id)?2:0];
 function openCase(){
-  if(G.over||dialogOpen||$("title").classList.contains("on"))return;
+  if(G.over||G.cine||dialogOpen||$("title").classList.contains("on"))return;
   releaseInput();$("caseTitle").textContent=G.act===5?"Case File (re-examined)":"Case File";
   const list=$("clueList");list.innerHTML="";
   if(!G.clues.length)list.innerHTML="<p style='margin-top:14px;color:var(--dim)'>Nothing yet. Look around.</p>";
@@ -392,20 +445,24 @@ function openCase(){
   $("case").classList.add("on");$("bClose").focus({preventScroll:true});
 }
 const closeCase=()=>{$("case").classList.remove("on")};
-const caseOpen=()=>$("case").classList.contains("on")||$("settings").classList.contains("on");
+const caseOpen=()=>$("case").classList.contains("on")||$("settings").classList.contains("on")||$("saves").classList.contains("on");
 
 /* ---------- flow ---------- */
-function save(){try{localStorage.setItem("residue",JSON.stringify({act:G.act,stab:G.stab,clues:G.clues}))}catch(e){}}
-function load(){try{const s=JSON.parse(localStorage.getItem("residue"));return s&&s.act>=1&&s.act<=5&&Array.isArray(s.clues)?s:null}catch(e){return null}}
 const ACTS=[null,"Act I — Dead Weight","Act II — Burned Bridge","Act III — The Broker's Line","Act IV — Paper Trails","Act V — Chemical Residue"];
-function startAct(n){
-  G.act=n;G.snap={stab:G.stab,clues:[...G.clues]};G.over=false;G.timer=null;G.noise=0;if(G.world)GFX.lastWorld=G.world;G.world=null;G.finale=false;G.paused=false;G.gas=0;turned.clear();
-  releaseInput();save();
+function startAct(n,rec){
+  G.act=n;G.snap=rec&&rec.snap?{stab:rec.snap.stab,clues:[...rec.snap.clues]}:{stab:G.stab,clues:[...G.clues]};G.over=false;G.timer=null;G.noise=0;if(G.world)GFX.lastWorld=G.world;G.world=null;G.finale=false;G.paused=false;G.gas=0;G.dump=null;turned.clear();
+  releaseInput();
   $("actName").textContent=ACTS[n];$("timer").textContent="";$("board").classList.remove("on");closeCase();
   const moving=n!==4&&n!==5;$("app").classList.toggle("nomove",!moving);$("noiseWrap").style.visibility=moving?"visible":"hidden";
   $("bHide").textContent="HIDE";
-  [null,act1,act2,act3,act4,act5][n]();resize();
+  const st=rec&&rec.state;
+  if(rec&&rec.turned)rec.turned.forEach(id=>turned.add(id));
+  [null,act1,act2,act3,act4,act5][n](st);
+  if(st&&G.world)restoreCommon(st);
+  resize();autosave();
 }
+/* story transitions play a cutscene first; retries and loads go straight in */
+function beginAct(n){playCine(CINE["act"+n],()=>startAct(n),CINEMAP[n])}
 function retry(){G.stab=Math.max(G.snap.stab,60);G.clues=[...G.snap.clues];setStab(G.stab);startAct(G.act)}
 function fail(title,text){if(G.over)return;G.over=true;Snd.bad();buzz([80,60,160]);closeCase();
   const opts=[["Restart this act",retry],["Back to title",showTitle]];
@@ -417,8 +474,143 @@ function revive(){
   if(G.timer!==null)G.timer=Math.max(G.timer,100);
 }
 function nextAct(){G.over=true;const n=G.act+1;setStab(Math.min(100,G.stab+15));
-  ask(ACTS[G.act]+" — closed","Memory holding at "+Math.round(G.stab)+"%.",[["Begin "+ACTS[n],()=>startAct(n)]])}
-function showTitle(){G.paused=true;dialogOpen=false;$("dialog").classList.remove("on");closeCase();$("title").classList.add("on");$("app").classList.add("intitle");cam.init=false;resize();$("bCont").hidden=!load();const s=load();if(s)$("bCont").textContent="Continue — "+ACTS[s.act]}
+  ask(ACTS[G.act]+" — closed","Memory holding at "+Math.round(G.stab)+"%.",[["Begin "+ACTS[n],()=>beginAct(n)]]);
+  writeSlot("auto",{v:1,act:n,stab:G.stab,clues:[...G.clues],snap:{stab:G.stab,clues:[...G.clues]},state:null,when:Date.now()})}
+function showTitle(){G.paused=true;dialogOpen=false;$("dialog").classList.remove("on");closeCase();$("title").classList.add("on");$("app").classList.add("intitle");cam.init=false;resize();const s=latestSave();$("bCont").hidden=$("bLoad").hidden=!s;if(s)$("bCont").textContent="Continue — "+ACTS[s.act]}
+
+/* ---------- save files ---------- */
+const SLOT="residue_slot_",SLOTS=["auto","1","2","3"];
+const validSave=r=>!!r&&r.act>=1&&r.act<=5&&Array.isArray(r.clues)&&r.clues.every(i=>i in CLUES);
+function readSlot(k){try{const r=JSON.parse(localStorage.getItem(SLOT+k));return validSave(r)?r:null}catch(e){return null}}
+function writeSlot(k,r){try{localStorage.setItem(SLOT+k,JSON.stringify(r));return true}catch(e){return false}}
+/* carry over the single checkpoint from the previous version */
+(function(){try{const old=JSON.parse(localStorage.getItem("residue"));if(old&&!localStorage.getItem(SLOT+"auto")&&validSave(old))writeSlot("auto",old);localStorage.removeItem("residue")}catch(e){}})();
+const latestSave=()=>SLOTS.map(readSlot).filter(Boolean).sort((a,b)=>(b.when||0)-(a.when||0))[0]||null;
+const canSave=()=>!!G.dump&&!G.over&&!G.finale&&!G.cine&&!$("title").classList.contains("on");
+function capture(){
+  const w=G.world,state=G.dump();
+  if(w)Object.assign(state,{x:P.x,y:P.y,face:P.face,pitch:G.pitch,time:G.time,timer:G.timer,hidden:P.hidden,
+    gone:w.things.map(t=>!!t.gone),guards:w.guards.map(g=>[g.x,g.y,g.i,g.face])});
+  return{v:1,act:G.act,stab:G.stab,clues:[...G.clues],turned:[...turned],snap:G.snap,state,when:Date.now()};
+}
+function autosave(){if(canSave())writeSlot("auto",capture())}
+function restoreCommon(st){
+  const w=G.world;if(st.x===undefined)return;
+  P.x=st.x;P.y=st.y;P.face=st.face;P.vx=P.vy=0;G.pitch=st.pitch||0;G.time=st.time||0;P.hidden=!!st.hidden;if(P.hidden)$("bHide").textContent="LEAVE";
+  if(typeof st.timer==="number")G.timer=Math.max(st.timer,30);
+  (st.gone||[]).forEach((g,i)=>{if(g&&w.things[i])w.things[i].gone=true});
+  /* patrols resume where they were, with a moment's grace */
+  (st.guards||[]).forEach(([x,y,i,face],n)=>{if(w.guards[n])Object.assign(w.guards[n],{x,y,i,face,wait:2,sus:0})});
+}
+function loadRecord(r){
+  closeSaves();closeSettings();$("dialog").classList.remove("on");dialogOpen=false;if(G.cine)endCine(true);
+  G.stab=clamp(+r.stab||100,30,100);G.clues=[...r.clues];$("title").classList.remove("on");$("app").classList.remove("intitle");
+  startAct(r.act,r);toast("Loaded.");
+}
+const describe=r=>ACTS[r.act]+" · memory "+Math.round(r.stab)+"% · "+r.clues.length+" clues · "+new Date(r.when||Date.now()).toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+let saveFromGame=false;
+function openSaves(){
+  releaseInput();saveFromGame=canSave();if(saveFromGame)autosave();
+  drawSaves();$("saves").classList.add("on");$("saves").scrollTop=0;
+}
+function drawSaves(msg){
+  const list=$("slotList");list.innerHTML="";$("saveMsg").textContent=msg||"";
+  for(const k of SLOTS){const r=readSlot(k),row=document.createElement("div");row.className="slot";
+    const info=document.createElement("div");info.innerHTML="<b></b><small></small>";
+    info.querySelector("b").textContent=k==="auto"?"Autosave":"Slot "+k;info.querySelector("small").textContent=r?describe(r):"Empty";row.append(info);
+    const btn=(label,fn,off)=>{const b=document.createElement("button");b.textContent=label;b.disabled=!!off;b.onclick=fn;row.append(b)};
+    if(k!=="auto")btn("Save",()=>{const ok=writeSlot(k,capture());drawSaves(ok?"Saved to slot "+k+".":"This browser will not let the game store saves. Use Export.")},!saveFromGame);
+    btn("Load",()=>loadRecord(r),!r);
+    list.append(row)}
+  $("bExport").disabled=!(saveFromGame||latestSave());
+}
+const closeSaves=()=>$("saves").classList.remove("on");
+async function exportSave(){
+  const r=saveFromGame?capture():latestSave();if(!r)return;
+  const filename="residue-act"+r.act+"-save.json",data=JSON.stringify(r);
+  try{
+    const api=window.claude&&window.claude.use?await window.claude.use("downloads"):null;
+    if(api)await api.save({filename,data});
+    else{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type:"application/json"}));a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+    drawSaves("Save file exported.");
+  }catch(e){drawSaves("The save file was not exported.")}
+}
+function importSave(file){
+  if(!file)return;const fr=new FileReader();
+  fr.onload=()=>{let r=null;try{r=JSON.parse(fr.result)}catch(e){}
+    if(!validSave(r))return drawSaves("That file is not a Residue save.");
+    loadRecord(r)};
+  fr.onerror=()=>drawSaves("That file could not be read.");fr.readAsText(file);
+}
+
+/* ---------- cutscenes ---------- */
+const CINEMAP={1:"facility",2:"home",3:"city",4:"home",5:"memory"};
+const CINE={
+ act1:[{cam:[1.5,1.6,15],to:[1.7,1.35,15.6],look:[2.6,0,16.9],who:"You",text:"Cold concrete. A taste of metal. You do not know how long you have been lying here.",actors:[["player",[2.5,16.8],null,{lying:true}]],fx:"heart"},
+   {cam:[10.5,1.6,6.9],to:[8.8,1.5,6.7],look:[3,.7,6.4],text:"Men with flashlights and gas masks sweep the floor. No uniforms. These are not police.",actors:[["guard",[3,6.5],[6.6,6.5],{aim:true}],["guard",[1.8,7.6],[4.2,7.3],{aim:true}]]},
+   {cam:[6.5,1.5,11],to:[6.5,.8,9.6],look:[6.5,0,8.5],text:"And something sweet is hissing up through the floor.",gas:[6.5,8.5],fx:"hiss"},
+   {cam:[2.5,1.25,14.4],to:[2.5,1.15,15.2],look:[2.5,.75,16.8],who:"You",text:"Get up. Get out. Work out who you are later.",actors:[["player",[2.5,16.8],null,{face:-1.57}]]}],
+ act2:[{cam:[-3.5,4.2,17],to:[-2.6,3,13],look:[5,.8,7],who:"You",text:"14 Calder Street. You have not been home in a year.",actors:[["player",[-.9,13],[-.9,9.5]]]},
+   {cam:[5.2,1.7,5.2],to:[4.6,1.45,4.4],look:[3,.8,2.8],text:"The kettle is on, and nobody is pouring it.",actors:[["mother",[3.5,2.5],null,{face:1.57}],["player",[2.5,5],[2.7,4]]]}],
+ danny:[{cam:[7.6,1.7,4.6],to:[8.4,1.2,3.6],look:[9.5,.15,2.5],text:"One shot. Close. The window is open.",actors:[["danny",[9.5,2.5],null,{lying:true}]],fx:"shot"},
+   {cam:[10.2,1.15,3.6],to:[10,1.05,3],look:[8.2,.85,3.4],who:"You",text:"Danny. You were in the hall, weren't you?",actors:[["player",[8.3,3.4],null,{face:.4}],["danny",[9.5,2.5],null,{lying:true}]],fx:"heart"},
+   {cam:[-.9,3.1,13],to:[-.9,2.4,11.5],look:[-1.9,.2,5],who:"Police radio",text:"\"Shots fired at 14 Calder. Go carefully, there's family inside. Get them somewhere safe.\"",cars:[["police",[-1.8,1],[-1.8,9]]],fx:"siren"}],
+ van:[{cam:[6,1.65,16.4],to:[7,1.4,16.4],look:[10.3,.35,16.3],who:"Marshal",text:"\"Get in. You're safe now. Witness protection.\"",actors:[["player",[7.6,16.5],[9.3,16.5]],["marshal",[10.2,15.6],null,{face:2.6}]],cars:[["van",[10.9,16.5],null,3.14]]},
+   {cam:[7,2.4,23],to:[2,2.2,22.6],look:[4,0,19.4],who:"Marshal",text:"\"Don't call anyone. The doctor will help you settle. A small injection. Helps you sleep.\"",cars:[["van",[8,19.4],[0,19.4]]]}],
+ act3:[{cam:[7.5,9,26],to:[7.5,4.5,21],look:[7.5,.5,12],text:"Mercer Street. After midnight, and raining."},
+   {cam:[4.6,1.5,18.8],to:[4.1,1.3,18.6],look:[2.4,.85,17.5],who:"Captain Harlan, on the phone",text:"\"Son, I'm sorry about your brother. My officers will look after you.\"",actors:[["cop",[2.3,17.3],null,{face:.7}],["player",[3.2,18.2],null,{face:-2.4}]]},
+   {cam:[3.2,1.6,17.7],to:[4.4,1.5,17.6],look:[10,.8,17.5],who:"Captain Harlan",text:"\"The Broker sells killers, and we want him badly. That's his courier. Follow him to the drop.\"",actors:[["courier",[6,17.5],[9.8,17.5]]]}],
+ act4:[{cam:[6,1.75,5.2],to:[5,1.55,4.6],look:[2.6,.7,2.6],who:"You",text:"A motel room, one lamp, and what Detective Ruiz left in a locker for you.",actors:[["player",[3.4,3.6],null,{face:-2.2}]]},
+   {cam:[2,1.3,4.4],to:[2.4,1.25,3.9],look:[3.6,.9,3.2],who:"Ruiz, in a note",text:"\"Harlan is not who you think. He was kind to me too.\"",actors:[["player",[3.4,3.6],null,{face:2.6}]],fx:"heart"},
+   {cam:[3.5,1.7,5.4],look:[3.4,.8,2.6],who:"Ruiz, in a note",text:"\"Read the paper, not the voice.\"",actors:[["player",[3.4,3.6],null,{face:-1.57}]]}],
+ act5:[{cam:[2.8,.55,17.4],look:[2,.9,15],who:"Doctor",text:"\"Count down from ten. You won't keep any of this. You never do.\"",actors:[["doctor",[1.6,14.4],[2.3,16]]],fx:"heart"},
+   {cam:[10.5,1.6,6.8],to:[9,1.4,6.6],look:[4,.6,6.5],who:"You",text:"Ten. Nine. Danny's window. Eight. The loading dock. Seven.",actors:[["enforcer",[4,6.5],[7.5,6.5],{aim:true}]],fx:"shot"},
+   {cam:[2.5,1.4,14.6],to:[2.5,1.2,15.2],look:[2.5,.6,16.8],who:"You",text:"No. Keep the case file. Read it again, slowly, as if it were about a stranger.",actors:[["player",[2.5,16.8],null,{face:-1.57}]]}],
+ witness:[{cam:[1.6,1.5,6],to:[2.4,1.6,5.9],look:[8,.8,5.5],text:"Morning. For once you know exactly where you are going.",actors:[["player",[3,5.5],[7,5.5]]]},
+   {cam:[10.6,1.5,6],to:[10,1.35,5.8],look:[8,.85,5.5],who:"Ruiz",text:"\"Say your name for the record.\" You do.",actors:[["civC",[9,5.5],null,{face:3.14}],["player",[7.6,5.5],null,{face:0}],["cop",[10,4.9],null,{face:2.8}]]}],
+ instrument:[{cam:[1.6,1.55,14.7],to:[1.7,1.35,15],look:[2.9,.7,16.6],who:"Doctor",text:"\"Good. There. Tomorrow you will be so frightened.\"",actors:[["doctor",[3.2,16],null,{face:2.6}],["enforcer",[2.4,16.5],null,{face:-1.57}]],fx:"heart"},
+   {cam:[10.5,1.6,6.8],look:[5,.7,6.5],text:"And very convincing.",actors:[["enforcer",[5,6.5],[9,6.5],{aim:true}]],fx:"shot"}]
+};
+function playCine(shots,done,map){
+  releaseInput();toast("",0);
+  let world=G.world||GFX.lastWorld,own=false;
+  if(map){const theme=map,name=map==="memory"?"facility":map;world=buildLevel({rows:MAPS[name],theme,w:MAPS[name][0].length,h:MAPS[name].length});own=true}
+  G.cine={shots,done,world,own,i:-1,t:0};$("app").classList.add("incine");$("cine").classList.add("on");nextShot();resize();
+}
+function nextShot(){
+  const c=G.cine;if(!c)return;c.i++;c.t=0;
+  if(c.i>=c.shots.length)return endCine();
+  const s=c.shots[c.i];cam.init=false;
+  s.dur=Math.max(4.5,s.text.length*.07);
+  $("cineWho").textContent=s.who||"";$("cineText").textContent=s.text;
+  const box=$("cineBox");box.style.animation="none";void box.offsetWidth;box.style.animation="";
+  if(s.fx==="shot"){Snd.shot();buzz(120);const f=$("flash");f.style.animation="none";void f.offsetWidth;f.style.animation="flash .6s ease-out"}
+  else if(s.fx)Snd[s.fx]();
+}
+function endCine(abort){
+  const c=G.cine;if(!c)return;G.cine=null;$("app").classList.remove("incine");$("cine").classList.remove("on");
+  if(c.own)disposeLevel(c.world);cam.init=false;resize();if(!abort&&c.done)c.done();
+}
+const mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k);
+/* the actors and cars of the current shot */
+function cineActors(c,lights){
+  const s=c.shots[c.i],k=Math.min(1,c.t/s.dur);
+  for(const [name,from,to,o={}] of s.actors||[]){
+    const q=to?mix(from,to,k):from,far=to?Math.hypot(to[0]-from[0],to[1]-from[1]):0,moving=far>.1&&k<1;
+    const face=o.face!==undefined?o.face:to?Math.atan2(to[1]-from[1],to[0]-from[0]):0;
+    drawHuman(MODELS[name],q[0],q[1],face,far*k*9,moving?1:0,o);
+    lights.push({x:q[0]+.5,y:1.5,z:q[1]+.6,r:2.8,c:[.7,.6,.5]});
+  }
+  for(const [name,from,to,yaw] of s.cars||[]){
+    const q=to?mix(from,to,k):from,face=yaw!==undefined?yaw:Math.atan2(to[1]-from[1],to[0]-from[0]);
+    put(MODELS[name],M.chain(M.T(q[0],0,q[1]),M.RY(-face),M.S(.85,.95,.95)));
+    if(name==="police"){const on=Math.sin(performance.now()/110)>0;lights.push({x:q[0],y:1.3,z:q[1],r:5,c:on?[2.4,.1,.1]:[.1,.2,2.4]})}
+    else lights.push({x:q[0]+Math.cos(face),y:.7,z:q[1]+Math.sin(face),r:3,c:[1.2,1.1,.8]});
+  }
+  if(s.gas){const t=performance.now()/1000,[x,z]=s.gas;for(let i=0;i<40;i++){const life=(t*.3+hash(i,7))%1,a=hash(i,2)*6.283+t*.2;
+      billboard(x+Math.cos(a)*life*1.2,.1+life*.8,z+Math.sin(a)*life*1.2,.2+life*.45,[.34,.46,.12,.4*(1-life)],i+1,[1,0,0],[0,1,0])}
+    lights.push({x,y:.6,z,r:2.6,c:[.4,.8,.15]})}
+}
 
 /* ---------- gas ---------- */
 const GAS_PERIOD=9;
@@ -436,7 +628,7 @@ function updateGas(w,dt){
 }
 
 /* ---------- Act I ---------- */
-function act1(){
+function act1(st){
   const w=loadMap("facility","facility");
   w.guards=[guard([[11,6],[3,6]],42),guard([[10,14],[6,14],[6,12],[10,12]],38)];
   w.things=[
@@ -447,13 +639,14 @@ function act1(){
   w.goal=()=>{const need=w.things.filter(t=>!t.gone&&t.icon==="clue");return need.sort((a,b)=>dist(a,P)-dist(b,P))[0]||w.things.find(t=>t.icon==="door")};
   w.vents=[vent(6,8,0),vent(2,14,3.5),vent(7,3,6),vent(9,10,1.5)];
   setObj("Find the pencilled plan and the shell casing, then leave by the north door. Stay out of the light.");
-  talk([["You","Concrete. Cold. Your mouth tastes of metal and you can't say how you got here. Men with flashlights and gas masks are walking the floor. No uniforms. These are not police."],
-        ["You","Something sweet and chemical is hissing from the floor vents. Don't stand in the green clouds. There is a red valve somewhere that shuts them."],
-        ["You","Swipe to look around. The stick walks and turns. Follow the amber dots to what you need; the map is top right.\nStay out of the light on the floor. Push the stick gently to sneak. Lockers hide you. Crates block their view."]]);
+  G.dump=()=>({valve:w.vents.some(v=>v.off)});
+  if(st){if(st.valve){const v=w.things.find(t=>t.icon==="valve");v.used=true;v.label="CLOSED";w.vents.forEach(x=>x.off=true)}return}
+  talk([["You","Something sweet and chemical is hissing from the floor vents. Don't stand in the green clouds. There is a red valve somewhere that shuts them."],
+        ["You","Stick to walk, swipe the view to look. Follow the amber dots to what you need; the map is top right.\nStay out of the light on the floor. Turn SNEAK on to walk quietly. Lockers hide you. Crates block their view."]]);
 }
 
 /* ---------- Act II ---------- */
-function act2(){
+function act2(st){
   const w=loadMap("home","home");let stage=0;
   const mother={...w.marks.M,label:"TALK",icon:"mother",use(){
     if(stage>0)return toast("She has turned to the window.");
@@ -466,34 +659,32 @@ function act2(){
     if(stage===0)return toast("Your mother is in the way. Speak to her first.");
     if(stage>1)return toast("There is nothing left to do for him.");
     Snd.shot();hurt(12);
-    talk([["You","The window is open. Danny is on the floor, still warm. One shot, close. You were in the hall — weren't you?"],
-          ["Police radio, outside","\"Shots fired at 14 Calder. Go carefully, there's family inside. Get them somewhere safe.\""]],()=>{stage=2;G.timer=150;Snd.siren();
-      w.guards=[guard([[1,9],[5,9],[5,7],[1,7]],40),guard([[2,13],[11,13]],46)];
-      setObj("Police are coming: two and a half minutes. Take Danny's photograph, then get down the alley to the marshal's van.")});
+    playCine(CINE.danny,()=>{raid(150);autosave()});
   }};
+  function raid(seconds){stage=2;G.timer=seconds;Snd.siren();
+    w.guards=[guard([[1,9],[5,9],[5,7],[1,7]],40),guard([[2,13],[11,13]],46)];
+    setObj("Police are coming. Take Danny's photograph, then get down the alley to the marshal's van.")}
   const photo={...w.marks.p,label:"TAKE",icon:"clue",model:"photo",use(t){if(stage<2)return toast("Danny's photograph. Not yet.");t.gone=true;addClue("photo")}};
   const van={...w.marks.V,label:"GET IN",icon:"van",use(){
     if(stage<2)return toast("A grey van, engine running. Why is it already here?");
     if(!G.clues.includes("photo"))return toast("You can't leave Danny's photograph behind.");
     G.timer=null;G.finale=true;
-    talk([["Marshal","Get in. Witness protection. You saw the Broker's people, you're valuable."],
-          ["Marshal","Take this. Don't call anyone. The doctor will help you settle. Small injection, helps you sleep."]],()=>{addClue("witsec");nextAct()});
+    playCine(CINE.van,()=>{addClue("witsec");nextAct()});
   }};
   w.things=[mother,brother,photo,van];
   w.goal=()=>stage===0?mother:stage===1?brother:!G.clues.includes("photo")?photo:van;
   setObj("Speak to your mother.");
-  talk([["You","14 Calder Street. You haven't been home in a year. The kettle is on and nobody is pouring it."]]);
+  G.dump=()=>({stage});
+  if(st){if(st.stage===2)raid(st.timer||150);else if(st.stage===1){stage=1;setObj("Danny is in the next room.")}}
 }
 
 /* ---------- Act III ---------- */
-function act3(){
+function act3(st){
   const w=loadMap("city","city");
   const route=[[5,17],[11,17],[11,15],[7,15],[7,13],[8,13],[8,5],[8,1],[12,1]].map(q=>center(...q));
   const c={x:route[0].x,y:route[0].y,i:1,face:0,fov:.62,range:4.6*T,sus:0,lost:0,mode:"walk",t:3.5,speed:46,courier:true};
   w.courier=c;w.phase="tail";
   setObj("Tail the courier. Stay near, never close. When he stops with a \"?\", get behind something or out of sight.");
-  talk([["Captain Harlan, on the phone","Son, I'm sorry about your brother. My officers will look after you. The Broker sells killers, and we want him badly."],
-        ["Captain Harlan","His courier leaves Mercer Street tonight. Follow him to the drop. Officer Reyes will see you off."]]);
   const officer={...center(2,17),label:"TALK",icon:"officer",use(){talk([["Officer Reyes",w.phase==="tail"?"Hang back and you'll be fine. If he turns around, stop or step behind something. We've got you.":"Those are the Broker's lookouts, not ours. Find the phone and we'll do the rest."]])}};
   w.things=[officer];
   w.goal=()=>w.phase==="tail"?c:w.things.filter(t=>!t.gone&&t.icon==="spot").sort((a,b)=>dist(a,P)-dist(b,P))[0];
@@ -513,7 +704,9 @@ function act3(){
     else if(c.lost>=1){hurt(10);fail("Lost him","Rain, taillights, strangers. He could be anywhere.")}
     G.tailHint=d>13*T?"TOO FAR":d<1.3*T?"TOO CLOSE":c.mode!=="walk"&&d<c.range?"HE IS LOOKING BACK":"GOOD DISTANCE";
   };
-  function arrive(){
+  if(st){if(st.phase==="search")arrive(true);else if(st.courier)Object.assign(c,st.courier)}
+  G.dump=()=>({phase:w.phase,courier:{x:c.x,y:c.y,i:c.i,t:c.t,mode:c.mode,face:c.face}});
+  function arrive(quiet){
     w.phase="search";G.tailHint="";c.gone=true;Snd.clue();
     const spots=[[1,1],[13,7],[1,9]],real=spots[2];
     w.phone=center(...real);
@@ -525,7 +718,7 @@ function act3(){
               ["You","Who is H? Captain Harlan will want to see this."]],nextAct)}
       else{t.gone=true;hurt(3);Snd.bad();toast("Empty. Wrong drop.")}}}))];
     setObj("He made the drop. Find the burner phone: three hiding places, follow the signal beeps. Watch the patrols.");
-    talk([["You","The courier leaves empty-handed. The Broker's phone is here somewhere. Your receiver chirps faster as you close in."]]);
+    if(!quiet)talk([["You","The courier leaves empty-handed. The Broker's phone is here somewhere. Your receiver chirps faster as you close in."]],autosave);
   }
 }
 
@@ -538,7 +731,7 @@ const BOARD={ids:["sealed","casing","log","notes","photo","ballistics","reassign
          ["sealed","reassign","Harlan sealed it, then moved the detective who asked."],
          ["reassign","log","The burner phone gives the order Harlan signed."]]};
 let links=[],sel=null,hintOn=false;
-function act4(){
+function act4(st){
   links=[];sel=null;
   ["ballistics","notes","sealed","reassign","log"].forEach(id=>{if(!G.clues.includes(id))G.clues.push(id)});
   ["casing","route","photo","witsec","phone"].forEach(id=>{if(!G.clues.includes(id))G.clues.push(id)});
@@ -551,8 +744,8 @@ function act4(){
     cork.append(b)});
   inspect(null);drawStrings();
   setObj("Prove the cover-up. Tap a card to read it, tap another to string them together (or drag). Find 5 links.");
-  talk([["You","A motel wall, a lamp, and what Ruiz left in a locker for you."],
-        ["Ruiz, on a note","\"Harlan is not who you think. He was kind to me too. Read the paper, not the voice.\""]]);
+  G.dump=()=>({links:links.map(l=>[l[0],l[1]])});
+  if(st&&st.links){links=BOARD.links.filter(l=>st.links.some(q=>q[0]===l[0]&&q[1]===l[1]));inspect(null);markCards();requestAnimationFrame(()=>drawStrings())}
 }
 function inspect(id,msg){const el=$("inspect");el.innerHTML="";
   const h=document.createElement("b"),p=document.createElement("div");
@@ -580,7 +773,7 @@ function tryLink(a,b){
   sel=null;if(G.over)return;
   const l=BOARD.links.find(l=>(l[0]===a&&l[1]===b)||(l[0]===b&&l[1]===a));
   if(linked(a,b))inspect(b,"Already linked.");
-  else if(l){links.push(l);Snd.clue();buzz(30);inspect(b,l[2]);
+  else if(l){links.push(l);Snd.clue();buzz(30);inspect(b,l[2]);if(links.length<BOARD.links.length)autosave();
     if(links.length===BOARD.links.length){G.finale=true;setObj("The chain holds.");
       setTimeout(()=>talk([["You","Casing to barrel. Barrel to Ruiz. Ruiz to 44-K. 44-K to Harlan. Harlan to the Broker. Systematic. Proven."],
         ["Phone log, last line","\"Keep your man asleep.\"\nWho is the man?"],
@@ -603,17 +796,17 @@ const REEXAM=[
  ["photo","\"You said you'd stop.\" Stop what?",["Stop doing what Danny found out you do","Stop drinking"]],
  ["witsec","The marshal's badge number returns nothing. Who was the van protecting?",["The people who use you","A frightened witness"]],
  ["phone","The phone under the drain. How did you find it so fast?",["Your hand had put it there before","The receiver is very accurate"]]];
-function act5(){
+function act5(st){
   G.clues=Object.keys(CLUES);G.stab=Math.min(G.stab,75);setStab(G.stab);
   setObj("The drug is wearing thin. Re-examine the evidence and keep hold of what is true.");
-  talk([["Doctor","Count down from ten. You won't keep any of this. You never do."],
-        ["You","Ten. Nine. Danny's window. Eight. The loading dock. Seven —"],
-        ["You","No. Keep the case file. Read it again, slowly, as if it were about a stranger."]],()=>reexam(0));
+  if(st&&st.part==="walk")return memoryWalk(st.n);
+  reexam(st&&st.i||0);
 }
 function reexam(i){
   if(G.over)return;
   if(i>=REEXAM.length)return memoryWalk();
   const [id,q,opts]=REEXAM[i],order=i%2?[1,0]:[0,1];
+  G.dump=()=>({part:"re",i});autosave();
   setObj("Re-examine exhibit "+(i+1)+" of "+REEXAM.length+": "+CLUES[id][0]+".");
   ask(CLUES[id][0],CLUES[id][1]+"\n\n"+q,[...order.map(k=>[opts[k],()=>{
     if(k===0){turned.add(id);Snd.shot();buzz(90);glitch(700);
@@ -621,11 +814,12 @@ function reexam(i){
     else{hurt(5);if(!G.over)ask("Static","That is the version they gave you. It comes apart when you hold it.",[["Look again",()=>reexam(i)]])}
   }]),["Open the case file first",()=>{openCase();const wait=setInterval(()=>{if(!caseOpen()){clearInterval(wait);if(G.act===5&&!G.over&&!$("title").classList.contains("on"))reexam(i)}},200)}]]);
 }
-function memoryWalk(){
+function memoryWalk(start){
   ["ballistics","notes","sealed","reassign","log"].forEach(id=>turned.add(id));
   const w=loadMap("facility","memory");P.x=w.marks.X.x;P.y=w.marks.X.y;faceOpen();w.spawn={x:P.x,y:P.y,face:P.face};
   $("app").classList.remove("nomove");$("noiseWrap").style.visibility="hidden";$("bHide").textContent="ANCHOR";
-  let n=0,pulse=7;
+  let n=start||0,pulse=7;
+  G.dump=()=>({part:"walk",n});
   const shards=[[w.marks.k,"The dock. A man on his knees saying your name like an old friend. Your arm does not shake."],
                 [center(4,9),"The locker. Your locker. Grey coat, the roll of files, a box of .38 with three gaps."],
                 [w.marks.r,"14 Calder. Danny turns from the window. \"I'm going to Ruiz.\" You are holding the revolver."]];
@@ -641,7 +835,7 @@ function memoryWalk(){
     if(w.dark>0&&!w.anchored&&w.dark<1){w.anchored=true;hurt(5)}
     G.target=w.things[0];
   };
-  talk([["You","The facility again, but no guards. There never were men hunting a witness. They were collecting their enforcer."]]);
+  if(!start)talk([["You","The facility again, but no guards. There never were men hunting a witness. They were collecting their enforcer."]],autosave);
 }
 function anchor(){const w=G.world;if(w.dark>0&&!w.anchored){w.anchored=true;setStab(G.stab+4);Snd.tone(220,.6,"sine",.15,440);toast("You hold on.")}else toast("Breathe. Wait for the dark.",1200)}
 const w_memory=()=>G.world||GFX.lastWorld;
@@ -656,14 +850,16 @@ function verdict(){
         ["Call Ruiz. Testify against all of them, yourself first.",()=>ending("THE WITNESS","Ruiz picks up on the second ring. You give a name, and for the first time in years it is your own. Harlan falls in March. You plead to every count.")],
         ["Put down the file. Hold out your arm.",()=>ending("THE INSTRUMENT","The needle is cold, then warm. Tomorrow you will wake frightened, certain you are being hunted. You will be very convincing.")]]))}]]);
 }
-function ending(t,text){G.over=true;try{localStorage.removeItem("residue")}catch(e){}
-  setObj("Case closed.");ask(t,text+"\n\nMemory retained: "+Math.round(G.stab)+"%",[["Back to title",showTitle]])}
+function ending(t,text){G.over=true;try{localStorage.removeItem(SLOT+"auto")}catch(e){}
+  setObj("Case closed.");
+  const show=()=>ask(t,text+"\n\nMemory retained: "+Math.round(G.stab)+"%",[["Back to title",showTitle]]);
+  if(t==="THE WITNESS")playCine(CINE.witness,show,"city");else playCine(CINE.instrument,show,"memory")}
 
 /* ---------- actions ---------- */
 function nearest(){const w=G.world;if(!w)return null;let best=null,bd=1.25*T;
   for(const t of w.things){if(t.gone)continue;const d=dist(t,P)*.72;if(d<bd){bd=d;best=t}}return best}
 function hideSpot(){for(const [dx,dy] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]){const x=P.x+dx*T*.6,y=P.y+dy*T*.6;if(tile(x,y)==="L")return center(Math.floor(x/T),Math.floor(y/T))}return null}
-const canAct=()=>G.world&&!G.paused&&!G.over&&!dialogOpen&&!caseOpen();
+const canAct=()=>G.world&&!G.paused&&!G.over&&!G.cine&&!dialogOpen&&!caseOpen();
 function interact(){if(!canAct()||P.hidden)return;const t=nearest();if(t){releaseInput();P.face=Math.atan2(t.y-P.y,t.x-P.x);G.pitch=-.18;t.use(t)}else toast("Nothing here.",900)}
 function hide(){
   if(!canAct())return;
@@ -677,24 +873,25 @@ function hide(){
 
 /* ---------- simulation ---------- */
 function update(dt){
-  const w=G.world;if(!w||G.paused||G.over||dialogOpen||caseOpen())return;
+  const w=G.world;if(!w||G.paused||G.over||G.cine||dialogOpen||caseOpen())return;
+  if((G.saveT=(G.saveT||0)+dt)>4){G.saveT=0;autosave()}
   G.time+=dt;
   const k=input.keys,has=(...n)=>n.some(q=>k.has(q));
-  /* stick: up and down walk, left and right turn. keys: WASD walk and sidestep, arrows turn */
-  const dz=v=>Math.abs(v)<.22?0:(v-Math.sign(v)*.22)/.78;
-  let fwd=-input.y,side=0,turning=dz(input.x)*2.3;
-  if(k.size){fwd=(has("w","arrowup")?1:0)-(has("s","arrowdown")?1:0)||fwd;side=(has("d")?1:0)-(has("a")?1:0);turning=((has("arrowright")?1:0)-(has("arrowleft")?1:0))*2.4||turning}
+  /* stick: walk and sidestep (or turn, if chosen in settings). keys: WASD walk and sidestep, arrows turn */
+  const dz=v=>Math.abs(v)<.15?0:(v-Math.sign(v)*.15)/.85;
+  let fwd=-dz(input.y),side=CFG.stick==="turn"?0:dz(input.x),turning=CFG.stick==="turn"?dz(input.x)*2.3:0;
+  if(k.size){fwd=(has("w","arrowup")?1:0)-(has("s","arrowdown")?1:0)||fwd;side=(has("d")?1:0)-(has("a")?1:0)||side;turning=((has("arrowright")?1:0)-(has("arrowleft")?1:0))*2.4||turning}
   P.face+=turning*dt;
-  if(Math.abs(fwd)<.15)fwd=0;
-  const mag=Math.min(1,Math.hypot(fwd,side));
-  const sneaking=k.has("shift")||mag<.6;G.sneaking=sneaking;
-  P.moving=mag>.12&&!P.hidden;let noiseR=0;
-  if(P.moving){
-    const c=Math.cos(P.face),sn=Math.sin(P.face),dx=c*fwd-sn*side,dy=sn*fwd+c*side,n=Math.hypot(dx,dy),sp=(sneaking?55:92)*(fwd<0?.7:1),vx=dx/n*sp*dt,vy=dy/n*sp*dt;
-    const ox=P.x,oy=P.y;
-    if(!blocked(P.x+vx,P.y,P.r))P.x+=vx;
-    if(!blocked(P.x,P.y+vy,P.r))P.y+=vy;
-    P.moving=P.x!==ox||P.y!==oy;
+  let mag=Math.hypot(fwd,side);if(mag>1){fwd/=mag;side/=mag;mag=1}
+  const sneaking=G.sneakOn||k.has("shift")||(mag>0&&mag<.45);G.sneaking=sneaking;
+  /* ease in and out of a step so walking does not start or stop like a switch */
+  const speed=(sneaking?58:96)*(fwd<0?.75:1),c=Math.cos(P.face),sn=Math.sin(P.face),ease=1-Math.exp(-dt*14);
+  const push=mag?Math.min(1,mag/.8):0,gain=P.hidden||!mag?0:speed*Math.max(push,.45)/mag,tx=(c*fwd-sn*side)*gain,ty=(sn*fwd+c*side)*gain;
+  P.vx=(P.vx||0)+(tx-(P.vx||0))*ease;P.vy=(P.vy||0)+(ty-(P.vy||0))*ease;
+  P.moving=false;let noiseR=0;
+  if(Math.hypot(P.vx,P.vy)>4&&!P.hidden){
+    const ox=P.x,oy=P.y;walk(P.vx*dt,P.vy*dt);
+    P.moving=Math.hypot(P.x-ox,P.y-oy)>.15;
     if(P.moving){const debris=tile(P.x,P.y)==="d";noiseR=(sneaking?(debris?1:.3):(debris?3.4:1.7))*T;
       P.stepT-=dt;if(P.stepT<=0){P.stepT=sneaking?.55:.34;Snd.step(!sneaking||debris);if(!sneaking||debris)w.fx.push({x:P.x,y:P.y,r:noiseR,t:.45})}}
   }
@@ -744,11 +941,11 @@ const PRESETS={low:{scale:.7,shadows:0,bloom:false,bump:false,msaa:0,particles:.
   high:{scale:1,shadows:2048,bloom:true,bump:true,msaa:4,particles:1,tex:512},
   ultra:{scale:1.25,shadows:4096,bloom:true,bump:true,msaa:4,particles:1.5,tex:512}};
 const touchDevice=matchMedia("(pointer:coarse)").matches;
-const CFG=Object.assign({preset:touchDevice?"medium":"high",grain:true,fps:false,vib:true,cam:1,vol:.9,music:.6,coat:"#8a7a5c",hair:"#2a1d14",skin:"#c99576",hat:true},
+const CFG=Object.assign({preset:touchDevice?"medium":"high",grain:true,fps:false,vib:true,cam:1,vol:.9,music:.6,coat:"#8a7a5c",hair:"#2a1d14",skin:"#c99576",hat:true,stick:"move"},
   (()=>{try{return JSON.parse(localStorage.getItem("residue_cfg"))||{}}catch(e){return{}}})());
 if(!PRESETS[CFG.preset])CFG.preset="medium";
 Object.assign(CFG,Object.assign({},PRESETS[CFG.preset],CFG.custom||{}));
-function saveCfg(){try{const c={};for(const k of ["preset","grain","fps","vib","cam","vol","music","coat","hair","skin","hat","custom"])c[k]=CFG[k];localStorage.setItem("residue_cfg",JSON.stringify(c))}catch(e){}}
+function saveCfg(){try{const c={};for(const k of ["stick","preset","grain","fps","vib","cam","vol","music","coat","hair","skin","hat","custom"])c[k]=CFG[k];localStorage.setItem("residue_cfg",JSON.stringify(c))}catch(e){}}
 
 /* ================= MATH ================= */
 const M={
@@ -1214,12 +1411,14 @@ function ring(x,z,r,col,y=.03,th=.06){for(let i=0;i<32;i++){const a=i/32*6.283,b
 const viewWorld=()=>$("title").classList.contains("on")?GFX.titleWorld:G.world||GFX.lastWorld||GFX.titleWorld;
 function render(dt){
   if(!PROG||!GFX.rt)return;
-  const w=viewWorld();if(!w||!w.level)return;
-  const title=w===GFX.titleWorld,live=w===G.world;if(live)GFX.lastWorld=w;
+  const cine=G.cine,w=cine?cine.world:viewWorld();if(!w||!w.level)return;
+  const title=!cine&&w===GFX.titleWorld,live=!cine&&w===G.world;if(live)GFX.lastWorld=w;
   const env=ENV[w.theme],L=w.level,t=performance.now()/1000,aspect=GFX.vw/GFX.vh;
   /* camera: through your own eyes (the title circles you on a wet street) */
   let eye,tgt;
-  if(title){const an=Math.sin(t*.13)*.5;eye=[7.5+Math.cos(an)*3.4,1.25,15.5+Math.sin(an)*.45];tgt=[7.5,1.05,15.5];cam.x=7.5;cam.z=15.5}
+  if(cine){const s=cine.shots[cine.i],k=Math.min(1,cine.t/s.dur),e=k*k*(3-2*k);
+    eye=s.to?mix(s.cam,s.to,e):[...s.cam];tgt=s.look;eye[1]+=Math.sin(t*1.3)*.008;cam.x=(eye[0]+tgt[0])/2;cam.z=(eye[2]+tgt[2])/2}
+  else if(title){const an=Math.sin(t*.13)*.5;eye=[7.5+Math.cos(an)*3.4,1.25,15.5+Math.sin(an)*.45];tgt=[7.5,1.05,15.5];cam.x=7.5;cam.z=15.5}
   else{
     const moving=P.moving&&live;cam.bob=(cam.bob||0)+(moving?dt*(G.sneaking?7:11):0);
     const bob=moving?Math.abs(Math.sin(cam.bob))*.025:0,woozy=(G.gas||0)*Math.sin(t*2.1)*.07+(G.stab<30?Math.sin(t*7)*.008:0);
@@ -1227,7 +1426,7 @@ function render(dt){
     const yaw=P.face+woozy,pit=(G.pitch||0)+woozy*.5;cam.x=P.x/T;cam.z=P.y/T;cam.yaw=yaw;cam.pit=pit;
     eye=[cam.x,cam.eh+bob,cam.z];tgt=[eye[0]+Math.cos(yaw)*Math.cos(pit),eye[1]+Math.sin(pit),eye[2]+Math.sin(yaw)*Math.cos(pit)];
   }
-  const fovy=title?.85:clamp(2*Math.atan(Math.tan(.66)/aspect),1,1.35);
+  const fovy=cine?clamp(2*Math.atan(Math.tan(.5)/aspect),.7,1.25):title?.85:clamp(2*Math.atan(Math.tan(.66)/aspect),1,1.35);
   const view=M.look(eye,tgt),proj=M.persp(fovy,aspect,.05,60),VP=M.mul(proj,view);
   const right=[view[0],view[4],view[8]],up=[view[1],view[5],view[9]];
   GFX.VP=VP;
@@ -1260,7 +1459,8 @@ function render(dt){
       put(MODELS.police,M.chain(M.T(-1.8,0,-3+slide*8),M.RY(-1.5708)));put(MODELS.police,M.chain(M.T(w.w+1.8,0,w.h+3-slide*7),M.RY(1.5708)));
       lights.push({x:1.2,y:1.6,z:5,r:7,c:on?[2.4,.1,.1]:[.1,.2,2.4]},{x:w.w-1.2,y:1.6,z:11,r:7,c:on?[.1,.2,2.4]:[2.4,.1,.1]})}
   }
-  if(title)drawHuman(MODELS.player,7.5,15.5,.15,0,0);
+  if(cine)cineActors(cine,lights);
+  else if(title)drawHuman(MODELS.player,7.5,15.5,.15,0,0);
   /* the reveal: the man in the memory is standing in front of you */
   else if(G.finale&&w.theme==="memory")drawHuman(MODELS.enforcer,cam.x+Math.cos(cam.yaw)*1.7,cam.z+Math.sin(cam.yaw)*1.7,cam.yaw+Math.PI,0,0,{aim:true});
   /* street life */
@@ -1341,8 +1541,8 @@ function render(dt){
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,GFX.w,GFX.h);gl.useProgram(POST.p);
   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,CFG.bloom?GFX.b2.tex:rt.tex);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,rt.tex);
   gl.uniform1i(POST.u("uT"),0);gl.uniform1i(POST.u("uB"),1);gl.uniform1f(POST.u("uTime"),t%97);
-  gl.uniform1f(POST.u("uBad"),title?0:clamp((70-G.stab)/70,0,1));gl.uniform1f(POST.u("uGas"),title?0:G.gas||0);gl.uniform1f(POST.u("uGrain"),CFG.grain?1:0);gl.uniform1f(POST.u("uBloom"),CFG.bloom?1.1:0);
-  gl.uniform1f(POST.u("uDark"),!title&&w.dark>0&&!w.anchored?.85:0);
+  gl.uniform1f(POST.u("uBad"),title||cine?0:clamp((70-G.stab)/70,0,1));gl.uniform1f(POST.u("uGas"),title||cine?0:G.gas||0);gl.uniform1f(POST.u("uGrain"),CFG.grain?1:0);gl.uniform1f(POST.u("uBloom"),CFG.bloom?1.1:0);
+  gl.uniform1f(POST.u("uDark"),live&&w.dark>0&&!w.anchored?.85:0);
   gl.drawArrays(gl.TRIANGLES,0,3);
   function g_vent(x,z){for(let i=-2;i<=2;i++){const c=[.02,.03,.02,.95];for(const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]])sv([x+a*.3,.018,z+i*.11+b*.028],0,0,0,c)}ring(x,z,.42,[.55,.7,.25,.55])}
 }
@@ -1352,7 +1552,7 @@ function project(x,y,z){const p=M.pt(GFX.VP,x,y,z);return p[3]>0?[(p[0]/p[3]*.5+
 function bubble(x,y,text,color,size=14){lx.font="700 "+size+"px ui-monospace,Menlo,monospace";lx.textAlign="center";lx.textBaseline="middle";lx.lineWidth=4;lx.strokeStyle="#000c";lx.strokeText(text,x,y);lx.fillStyle=color;lx.fillText(text,x,y)}
 function drawLabels(){
   lx.clearRect(0,0,GFX.vw,GFX.vh);
-  const w=G.world;if(!w||$("title").classList.contains("on")||!GFX.VP||dialogOpen||G.finale)return;
+  const w=G.world;if(!w||$("title").classList.contains("on")||!GFX.VP||dialogOpen||G.finale||G.cine)return;
   if(P.hidden){lx.fillStyle="#000e";const gap=GFX.vh/9;for(let y=0;y<9;y++)lx.fillRect(0,y*gap,GFX.vw,y>=3&&y<=4?gap*.45:gap*.9);bubble(GFX.vw/2,GFX.vh*.75,"HIDDEN","#6fe0cf")}
   drawMap(w);
   const over=(o,y,text,color)=>{if(Math.abs(bearing(o))>1.1)return;const [a,b]=project(o.x/T,y,o.y/T);bubble(a,b,text,color)};
@@ -1403,7 +1603,8 @@ function loop(now){
   const raw=(now-last)/1000,dt=Math.min(.1,raw);last=now;acc+=dt;GFX.fps+=(1/Math.max(raw,.001)-GFX.fps)*.05;
   while(acc>=1/60){update(1/60);acc-=1/60}
   for(const b of G.barks)b.t-=dt;G.barks=G.barks.filter(b=>b.t>0);
-  if(!$("board").classList.contains("on")){render(dt);drawLabels()}
+  if(G.cine&&!caseOpen()){G.cine.t+=dt;if(G.cine.t>G.cine.shots[G.cine.i].dur)nextShot()}
+  if(G.cine||!$("board").classList.contains("on")){render(dt);drawLabels()}
   if(++frame%4===0)drawStatic();
   $("stabBar").style.transform="scaleX("+G.stab/100+")";$("stabBar").style.background=G.stab<40?"var(--blood)":"var(--teal)";$("stabNum").textContent=Math.round(G.stab);
   $("noiseBar").style.transform="scaleX("+clamp(G.noise,0,1)+")";
@@ -1432,15 +1633,18 @@ for(const ev of ["pointerup","pointercancel","lostpointercapture"])stick.addEven
 /* pointerdown, so buttons work while the other thumb holds the stick */
 function press(el,fn){el.addEventListener("pointerdown",e=>{e.preventDefault();Snd.init();el.classList.add("down");setTimeout(()=>el.classList.remove("down"),120);fn()});
   el.addEventListener("click",e=>{if(e.detail===0)fn()})}
-press($("bInteract"),interact);press($("bHide"),hide);
+function toggleSneak(){G.sneakOn=!G.sneakOn;$("bSneak").setAttribute("aria-pressed",G.sneakOn)}
+press($("bInteract"),interact);press($("bHide"),hide);press($("bSneak"),toggleSneak);
 $("bCase").onclick=openCase;$("bClose").onclick=closeCase;$("bMute").onclick=()=>{Snd.init();Snd.toggle()};
 /* swipe or drag the view to look around */
 let lookId=null,lookX=0,lookY=0;
 cv.addEventListener("pointerdown",e=>{if(lookId!==null)return;lookId=e.pointerId;lookX=e.clientX;lookY=e.clientY;try{cv.setPointerCapture(e.pointerId)}catch(_){}});
-cv.addEventListener("pointermove",e=>{if(e.pointerId!==lookId)return;if(G.world&&!G.paused&&!G.over&&!dialogOpen&&!caseOpen()){P.face+=(e.clientX-lookX)*.0065*CFG.cam;G.pitch=clamp((G.pitch||0)-(e.clientY-lookY)*.004*CFG.cam,-.75,.5)}lookX=e.clientX;lookY=e.clientY});
+cv.addEventListener("pointermove",e=>{if(e.pointerId!==lookId)return;if(G.world&&!G.paused&&!G.over&&!G.cine&&!dialogOpen&&!caseOpen()){P.face+=(e.clientX-lookX)*.0065*CFG.cam;G.pitch=clamp((G.pitch||0)-(e.clientY-lookY)*.004*CFG.cam,-.75,.5)}lookX=e.clientX;lookY=e.clientY});
 for(const ev of ["pointerup","pointercancel","lostpointercapture"])cv.addEventListener(ev,e=>{if(e.pointerId===lookId)lookId=null});
 addEventListener("keydown",e=>{
   const k=e.key.toLowerCase();Snd.init();
+  if(G.cine){e.preventDefault();if(k==="escape")endCine();else if((k===" "||k==="enter"||k==="e")&&!e.repeat&&G.cine.t>.35)nextShot();return}
+  if($("saves").classList.contains("on")){if(k==="escape")closeSaves();return}
   if(k==="tab"){if(!dialogOpen&&!$("title").classList.contains("on")){e.preventDefault();caseOpen()?closeCase():openCase()}return}
   if(k==="escape"){closeCase();closeSettings();return}
   if($("settings").classList.contains("on"))return;
@@ -1448,19 +1652,26 @@ addEventListener("keydown",e=>{
     if(k==="e"&&document.activeElement&&document.activeElement.tagName==="BUTTON"&&!e.repeat)document.activeElement.click();
     return}
   if(k.startsWith("arrow")||(k===" "&&!$("board").classList.contains("on")))e.preventDefault();
-  if(k==="e"&&!e.repeat)interact();else if(k===" "&&!e.repeat&&G.world)hide();else input.keys.add(k);
+  if(k==="c"&&!e.repeat)toggleSneak();else if(k==="e"&&!e.repeat)interact();else if(k===" "&&!e.repeat&&G.world)hide();else input.keys.add(k);
 });
 addEventListener("keyup",e=>input.keys.delete(e.key.toLowerCase()));
 addEventListener("blur",releaseInput);
-document.addEventListener("visibilitychange",()=>{releaseInput();if(Snd.ctx)document.hidden?Snd.ctx.suspend():Snd.ctx.resume();last=performance.now()});
+document.addEventListener("visibilitychange",()=>{releaseInput();if(document.hidden)autosave();if(Snd.ctx)document.hidden?Snd.ctx.suspend():Snd.ctx.resume();last=performance.now()});
 addEventListener("contextmenu",e=>e.preventDefault());
 document.addEventListener("gesturestart",e=>e.preventDefault());
 document.addEventListener("dblclick",e=>e.preventDefault());
 
-$("bNew").onclick=()=>{Snd.init();G.stab=100;G.clues=[];$("title").classList.remove("on");$("app").classList.remove("intitle");startAct(1)};
-$("bCont").onclick=()=>{const s=load();if(!s)return;Snd.init();G.stab=Math.max(40,+s.stab||100);G.clues=s.clues.filter(i=>CLUES[i]);$("title").classList.remove("on");$("app").classList.remove("intitle");startAct(s.act)};
+$("bNew").onclick=()=>{Snd.init();G.stab=100;G.clues=[];$("title").classList.remove("on");$("app").classList.remove("intitle");beginAct(1)};
+$("bCont").onclick=()=>{const r=latestSave();if(r){Snd.init();loadRecord(r)}};
+$("bLoad").onclick=$("bSave").onclick=()=>{Snd.init();openSaves()};
+$("bSaveClose").onclick=closeSaves;$("bExport").onclick=exportSave;
+$("bImport").onclick=()=>{Snd.init();$("fileIn").click()};
+$("bImport2").onclick=()=>$("fileIn").click();
+$("fileIn").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f){if(!$("saves").classList.contains("on"))openSaves();importSave(f)}};
+$("bQuit").onclick=()=>{autosave();closeSaves();showTitle();G.world=null;G.dump=null};
+$("cine").onclick=e=>{if(e.target.id==="bSkip")return endCine();if(G.cine&&G.cine.t>.35)nextShot()};
 /* ---------- settings ---------- */
-const FIELDS={sScale:"scale",sShadows:"shadows",sTex:"tex",sMsaa:"msaa",sBloom:"bloom",sBump:"bump",sGrain:"grain",sFps:"fps",sCam:"cam",sVol:"vol",sMusic:"music",sVib:"vib",sCoat:"coat",sHair:"hair",sSkin:"skin",sHat:"hat"};
+const FIELDS={sScale:"scale",sShadows:"shadows",sTex:"tex",sMsaa:"msaa",sBloom:"bloom",sBump:"bump",sGrain:"grain",sFps:"fps",sCam:"cam",sStick:"stick",sVol:"vol",sMusic:"music",sVib:"vib",sCoat:"coat",sHair:"hair",sSkin:"skin",sHat:"hat"};
 function syncSettings(){$("sPreset").value=CFG.preset;for(const [id,k] of Object.entries(FIELDS)){const el=$(id);if(el.type==="checkbox")el.checked=!!CFG[k];else el.value=CFG[k]}}
 let texBuilt=0;
 async function applyGraphics(){
@@ -1473,13 +1684,13 @@ function closeSettings(){$("settings").classList.remove("on")}
 $("bSet").onclick=$("bGear").onclick=()=>{Snd.init();openSettings()};$("bSetClose").onclick=closeSettings;
 $("sPreset").onchange=e=>{CFG.preset=e.target.value;CFG.custom={};Object.assign(CFG,PRESETS[CFG.preset]);syncSettings();saveCfg();applyGraphics()};
 for(const [id,k] of Object.entries(FIELDS))$(id).addEventListener(id==="sVol"||id==="sMusic"||id==="sCam"?"input":"change",e=>{
-  const el=e.target;CFG[k]=el.type==="checkbox"?el.checked:el.type==="color"?el.value:+el.value;
+  const el=e.target;CFG[k]=el.type==="checkbox"?el.checked:el.type==="color"||id==="sStick"?el.value:+el.value;
   if(["scale","shadows","tex","msaa","bloom","bump"].includes(k)){CFG.custom=Object.assign(CFG.custom||{},{[k]:CFG[k]});applyGraphics()}
   if(["coat","hair","skin","hat"].includes(k))buildPlayer();
   Snd.volume();saveCfg()});
 
 /* ---------- loading ---------- */
-const TIPS=["Light is information. If you can see the cone, stay out of it.","Push the stick gently. Quiet feet live longer.","The gas does not hurt. That is what it is for.","Read your own evidence as if it belonged to a stranger.","A locker is a fine place to wait out a cloud."];
+const TIPS=["Light is information. If you can see the cone, stay out of it.","Turn SNEAK on near searchers. Quiet feet live longer.","The gas does not hurt. That is what it is for.","Read your own evidence as if it belonged to a stranger.","A locker is a fine place to wait out a cloud."];
 async function boot(){
   const bar=(v,t)=>{$("loadBar").style.width=Math.round(v*100)+"%";$("loadText").textContent=t};
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -1497,7 +1708,7 @@ async function boot(){
   const b=$("bEnter");b.hidden=false;b.focus({preventScroll:true});
   b.onclick=()=>{Snd.init();$("loader").classList.remove("on")};
 }
-cv.addEventListener("webglcontextlost",e=>{e.preventDefault();save();toast("Graphics reset. Reloading…");setTimeout(()=>location.reload(),900)});
+cv.addEventListener("webglcontextlost",e=>{e.preventDefault();autosave();toast("Graphics reset. Reloading…");setTimeout(()=>location.reload(),900)});
 boot();
 </script>
 </body>
