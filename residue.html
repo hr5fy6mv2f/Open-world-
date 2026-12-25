@@ -140,6 +140,11 @@ button:disabled{opacity:.35;cursor:default}
 #bSkip{position:absolute;right:12px;top:calc(12px + env(safe-area-inset-top));background:#000a;font:12px var(--mono);z-index:2}
 #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
 @keyframes flash{0%{opacity:.85}100%{opacity:0}}
+#thought{position:absolute;left:8px;right:8px;bottom:30px;z-index:5;pointer-events:none;background:#06070bd9;border-left:3px solid var(--amber);border-radius:6px;padding:7px 11px;font-size:14px;line-height:1.4;opacity:0;transition:opacity .35s;max-width:520px;margin:0 auto}
+#thought.on{opacity:1}
+#thought b{display:block;color:var(--amber);font-weight:400;font-style:italic;font-size:12px}
+#app.incine #thought{display:none}
+.docHead{margin-top:18px;color:var(--amber);font-style:italic}
 </style>
 </head>
 <body>
@@ -160,6 +165,7 @@ button:disabled{opacity:.35;cursor:default}
     <div id="board"><div id="cork"><svg id="strings"></svg></div><div id="inspect"></div></div>
     <canvas id="static" width="96" height="160"></canvas>
     <div id="toast" aria-live="polite"></div>
+    <div id="thought" aria-live="polite"><b></b><span></span></div>
   </main>
   <nav id="controls">
     <div id="stick" aria-label="Movement stick"><div id="knob"></div></div>
@@ -356,7 +362,7 @@ const MAPS={
 };
 
 /* ---------- state ---------- */
-const G={act:0,stab:100,clues:[],world:null,paused:true,over:false,timer:null,noise:0,time:0,snap:null,finale:false,gas:0,barks:[],sneaking:false};
+const G={act:0,stab:100,clues:[],world:null,paused:true,over:false,timer:null,noise:0,time:0,snap:null,finale:false,gas:0,barks:[],sneaking:false,held:null,notes:[],seen:[]};
 const P={x:0,y:0,r:9,hidden:false,face:-Math.PI/2,stepT:0,moving:false};
 const input={x:0,y:0,sneak:false,keys:new Set()};
 
@@ -370,7 +376,7 @@ function loadMap(name,theme){
   rows.forEach((row,r)=>[...row].forEach((ch,c)=>{ if("kXrMpBVP".includes(ch)) w.marks[ch]=center(c,r); }));
   if(w.marks.P){P.x=w.marks.P.x;P.y=w.marks.P.y}
   P.hidden=false;P.face=-Math.PI/2;
-  G.world=w;G.gas=0;G.pitch=-.12;
+  G.world=w;G.gas=0;G.pitch=-.12;G.held=null;w.props=spawnProps(name);w.beats=[];clearThoughts();
   faceOpen();
   w.spawn={x:P.x,y:P.y,face:P.face};buildLevel(w);return w;
 }
@@ -445,6 +451,9 @@ function openCase(){
     b.querySelector("small").textContent=t?"RE-LABELLED":"EXHIBIT";
     const n=b.querySelector("span");if(t){const s=document.createElement("s");s.textContent=c[0];n.append(s,c[2])}else n.textContent=c[0];
     b.querySelector("p").textContent=redact(c[t?3:1]);b.onclick=()=>b.classList.toggle("open");list.append(b)}
+  if(G.notes.length){const h=document.createElement("div");h.className="docHead";h.textContent="Documents";list.append(h);
+    for(const id of G.notes){const dc=DOCS[id],b=document.createElement("button");b.className="clue";b.innerHTML="<small>DOCUMENT</small><span></span><p></p>";
+      b.querySelector("span").textContent=dc[3];const body=b.querySelector("p");body.textContent=redact(dc[4]);body.style.whiteSpace="pre-line";b.onclick=()=>b.classList.toggle("open");list.append(b)}}
   $("case").classList.add("on");$("bClose").focus({preventScroll:true});
 }
 const closeCase=()=>{$("case").classList.remove("on")};
@@ -460,12 +469,18 @@ function startAct(n,rec){
   $("bHide").textContent="HIDE";
   const st=rec&&rec.state;
   if(rec&&rec.turned)rec.turned.forEach(id=>turned.add(id));
+  clearThoughts();G.held=null;
   [null,act1,act2,act3,act4,act5][n](st);
+  if(G.world){G.world.things.push(...docThings(n));addBeats(G.world,n)}
   if(st&&G.world)restoreCommon(st);
   resize();autosave();
 }
 /* story transitions play a cutscene first; retries and loads go straight in */
-function beginAct(n){playCine(CINE["act"+n],()=>startAct(n),CINEMAP[n])}
+function beginAct(n){
+  const open=()=>playCine(CINE["act"+n],()=>startAct(n),CINEMAP[n]);
+  if(n===1)return playCine(CINE.prologue,open,"home");
+  G.world=null;INTERLUDES[n](open);
+}
 function retry(){G.stab=Math.max(G.snap.stab,60);G.clues=[...G.snap.clues];setStab(G.stab);startAct(G.act)}
 function fail(title,text){if(G.over)return;G.over=true;Snd.bad();buzz([80,60,160]);closeCase();
   const opts=[["Restart this act",retry],["Back to title",showTitle]];
@@ -478,8 +493,162 @@ function revive(){
 }
 function nextAct(){G.over=true;const n=G.act+1;setStab(Math.min(100,G.stab+15));
   ask(ACTS[G.act]+" — closed","Memory holding at "+Math.round(G.stab)+"%.",[["Begin "+ACTS[n],()=>beginAct(n)]]);
-  writeSlot("auto",{v:1,act:n,stab:G.stab,clues:[...G.clues],snap:{stab:G.stab,clues:[...G.clues]},state:null,when:Date.now()})}
+  writeSlot("auto",{v:1,act:n,stab:G.stab,clues:[...G.clues],snap:{stab:G.stab,clues:[...G.clues]},state:null,notes:[...G.notes],seen:[...G.seen],when:Date.now()})}
 function showTitle(){G.paused=true;dialogOpen=false;$("dialog").classList.remove("on");closeCase();$("title").classList.add("on");$("app").classList.add("intitle");cam.init=false;resize();const s=latestSave();$("bCont").hidden=$("bLoad").hidden=!s;if(s)$("bCont").textContent="Continue — "+ACTS[s.act]}
+
+/* ================= PHYSICS ================= */
+/* loose objects, in tile units: x and z on the floor, y is height */
+const KINDS={bottle:{r:.07,bounce:.3,drag:1.1,loud:5.5,hold:true},can:{r:.065,bounce:.45,drag:.9,loud:4,hold:true},
+  box:{r:.2,bounce:.12,drag:4.5,loud:2.2,mass:4,square:true},ball:{r:.12,bounce:.72,drag:.45,loud:2},shard:{r:.025,bounce:.25,drag:3,loud:0,tiny:true}};
+const PROPS={
+  facility:[["bottle",3,12],["bottle",1,9],["bottle",8,6],["bottle",10,13],["can",5,6],["can",7,10],["can",2,15],["box",3,16],["box",5,9],["box",6,3]],
+  home:[["bottle",4,3],["bottle",8,4],["bottle",3,9],["can",11,12],["can",5,13],["ball",4,4],["bottle",8,15],["box",7,11],["box",9,16]],
+  city:[["can",4,18],["bottle",6,15],["can",10,17],["bottle",12,5],["can",5,10],["bottle",9,1],["box",3,5],["box",11,10],["ball",5,14],["bottle",2,9],["can",12,14]]};
+const GRAV=6.5;
+const rotAxis=(x,y,z,a)=>{const c=Math.cos(a),s=Math.sin(a),k=1-c;return[x*x*k+c,y*x*k+z*s,z*x*k-y*s,0,x*y*k-z*s,y*y*k+c,z*y*k+x*s,0,x*z*k+y*s,y*z*k-x*s,z*z*k+c,0,0,0,0,1]};
+function prop(kind,x,z,y){const k=KINDS[kind];return{kind,x,y:y===undefined?k.r:y,z,vx:0,vy:0,vz:0,R:M.RY(hash(x,z)*6.283),spin:[0,0,0],rest:true,age:0,cool:0}}
+const spawnProps=name=>(PROPS[name]||[]).map(([k,c,r],i)=>prop(k,c+.3+hash(i,c)*.4,r+.3+hash(r,i)*.4));
+/* crates hold things up; walls stop them at any height */
+function floorAt(w,x,z){const r=w.rows[Math.floor(z)];return r&&r[Math.floor(x)]==="c"?.66:0}
+function blocks(w,x,y,z){const r=w.rows[Math.floor(z)],ch=r?r[Math.floor(x)]:"#";return ch===undefined||ch==="#"||(ch==="c"&&y<.6)}
+/* a noise in the world: searchers close enough walk over to look */
+function noiseAt(x,z,radius){
+  const w=G.world,at={x:x*T,y:z*T};w.fx.push({x:at.x,y:at.y,r:radius*T,t:.45});
+  for(const g of w.guards)if(dist(g,at)<radius*T&&g.sus<.3){g.look={...at};g.route=path(g,at);g.hunting=true;g.wait=.35;
+    if(!w.lured){w.lured=true;think("You","He heard that. Move while his back is turned.")}}
+}
+function impact(w,p,speed){
+  if(p.cool>0||speed<1.1)return;p.cool=.18;const k=KINDS[p.kind];
+  if(!k.loud)return;const near=Math.max(.15,1-Math.hypot(p.x-P.x/T,p.z-P.y/T)/10);
+  if(p.kind==="bottle"){if(speed>2.6){Snd.noise(.35,.22*near,3600);Snd.tone(2400,.12,"triangle",.07*near);p.broken=true}else Snd.tone(1500+hash(p.x,p.z)*300,.09,"triangle",.09*near)}
+  else if(p.kind==="can"){Snd.tone(680+speed*40,.07,"square",.05*near);Snd.noise(.07,.1*near,2200)}
+  else Snd.noise(.09,.16*near,p.kind==="box"?260:420);
+  if(speed>1.8)noiseAt(p.x,p.z,k.loud*Math.min(1,speed/3));
+}
+function stepProps(w,dt){
+  const px=P.x/T,pz=P.y/T;
+  for(const p of w.props){
+    const k=KINDS[p.kind];p.cool-=dt;p.age+=dt;
+    /* your feet, and theirs */
+    if(!k.tiny){const walkers=[{x:px,z:pz,vx:(P.vx||0)/T,vz:(P.vy||0)/T,mine:true},...w.guards.map(g=>({x:g.x/T,z:g.y/T,vx:0,vz:0}))];
+      for(const a of walkers){const dx=p.x-a.x,dz=p.z-a.z,d=Math.hypot(dx,dz),min=k.r+.2;
+        if(d<min&&p.y<.7&&!(a.mine&&P.hidden)){const nx=d?dx/d:1,nz=d?dz/d:0,pace=Math.hypot(a.vx,a.vz),give=1/(k.mass||1);
+          p.x=a.x+nx*min;p.z=a.z+nz*min;p.rest=false;
+          if(a.mine&&pace>.3){const push=(.5+pace*.7)*Math.sqrt(give);p.vx=nx*push+a.vx*.35*give;p.vz=nz*push+a.vz*.35*give;if(!k.square)p.vy=Math.max(p.vy,pace*.22);
+            if(!G.sneaking&&p.cool<=0){impact(w,p,pace*.85)}}}}}
+    if(p.rest)continue;
+    p.vy-=GRAV*dt;
+    const nx=p.x+p.vx*dt,nz=p.z+p.vz*dt,reach=k.r*.8;
+    if(blocks(w,nx+Math.sign(p.vx)*reach,p.y,p.z)){impact(w,p,Math.abs(p.vx));p.vx*=-k.bounce}else p.x=nx;
+    if(blocks(w,p.x,p.y,nz+Math.sign(p.vz)*reach)){impact(w,p,Math.abs(p.vz));p.vz*=-k.bounce}else p.z=nz;
+    p.y+=p.vy*dt;
+    const ground=floorAt(w,p.x,p.z)+k.r,onGround=p.y<=ground+.004;
+    if(p.y<ground){p.y=ground;const fall=-p.vy;if(fall>.55){impact(w,p,Math.hypot(fall,p.vx*.6,p.vz*.6));p.vy=fall*k.bounce;p.spin=[(hash(p.age,p.x)-.5)*8,0,(hash(p.z,p.age)-.5)*8]}else p.vy=0}
+    const speed=Math.hypot(p.vx,p.vz);
+    if(onGround){const slow=Math.max(0,1-k.drag*dt);p.vx*=slow;p.vz*=slow;
+      /* round things roll, square things skid and settle flat */
+      if(!k.square&&speed>.02)p.R=M.mul(rotAxis(p.vz/speed,0,-p.vx/speed,speed*dt/k.r*(p.kind==="ball"?1:.45)),p.R);
+      if(k.square){const yaw=Math.atan2(-p.R[2],p.R[0]),flat=M.RY(yaw),e=Math.min(1,dt*9);p.R=p.R.map((v,i)=>v+(flat[i]-v)*e)}}
+    else{const s=Math.hypot(...p.spin);if(s>.01)p.R=M.mul(rotAxis(p.spin[0]/s,p.spin[1]/s,p.spin[2]/s,s*dt),p.R)}
+    if(onGround&&speed<.05&&Math.abs(p.vy)<.1){p.rest=true;p.vx=p.vz=p.vy=0}
+  }
+  /* things knock into each other */
+  for(let i=0;i<w.props.length;i++)for(let j=i+1;j<w.props.length;j++){const a=w.props[i],b=w.props[j];if(a.rest&&b.rest)continue;const A=KINDS[a.kind],B=KINDS[b.kind];if(A.tiny||B.tiny)continue;
+    const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,d=Math.hypot(dx,dy,dz),min=A.r+B.r;if(d>=min||!d)continue;
+    const nx=dx/d,ny=dy/d,nz=dz/d,ma=A.mass||1,mb=B.mass||1,over=(min-d),rel=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny+(a.vz-b.vz)*nz;
+    a.x-=nx*over*mb/(ma+mb);a.z-=nz*over*mb/(ma+mb);b.x+=nx*over*ma/(ma+mb);b.z+=nz*over*ma/(ma+mb);
+    if(rel>0){const imp=rel*1.4/(1/ma+1/mb);a.vx-=imp*nx/ma;a.vy-=imp*ny/ma;a.vz-=imp*nz/ma;b.vx+=imp*nx/mb;b.vy+=imp*ny/mb;b.vz+=imp*nz/mb;a.rest=b.rest=false;impact(w,a,rel*1.3)}}
+  for(const p of w.props)if(p.broken){p.gone=true;for(let i=0;i<7;i++){const s=prop("shard",p.x,p.z,p.y+.02);const a=i*.9+p.age;s.vx=Math.cos(a)*(.6+hash(i,p.x));s.vz=Math.sin(a)*(.6+hash(i,p.z));s.vy=.8+hash(p.x,i);s.rest=false;s.spin=[9,3,7];w.props.push(s)}}
+  w.props=w.props.filter(p=>!p.gone&&!(p.kind==="shard"&&p.age>7));
+}
+/* what you would throw, and where it would go */
+function throwVelocity(){const pit=clamp(G.pitch||0,-.7,.5),f=4.4;return{vx:Math.cos(P.face)*f*Math.cos(pit*.5)+(P.vx||0)/T*.5,vy:1.5+Math.sin(pit)*3.2,vz:Math.sin(P.face)*f*Math.cos(pit*.5)+(P.vy||0)/T*.5}}
+function throwHeld(){
+  const w=G.world,p=G.held;if(!p)return;G.held=null;
+  Object.assign(p,throwVelocity(),{x:P.x/T+Math.cos(P.face)*.12,y:.85,z:P.y/T+Math.sin(P.face)*.12,rest:false,cool:0,spin:[(hash(G.time,1)-.5)*14,4,(hash(G.time,2)-.5)*14]});
+  w.props.push(p);Snd.noise(.14,.07,700);buzz(15);
+}
+function pickUp(p){G.world.props.splice(G.world.props.indexOf(p),1);G.held=p;Snd.tone(520,.06,"triangle",.07);
+  if(!G.world.tipped){G.world.tipped=true;think("You","Something to throw. Noise goes where I want them to look.")}}
+function nearProp(){const w=G.world;if(!w||G.held)return null;let best=null,bd=.85;for(const p of w.props){if(!KINDS[p.kind].hold)continue;const d=Math.hypot(p.x-P.x/T,p.z-P.y/T);if(d<bd){bd=d;best=p}}return best}
+/* what the big button does right now */
+function action(){
+  if(!G.world)return null;const t=nearest();
+  if(t)return{label:t.label,at:t,run:()=>{P.face=Math.atan2(t.y-P.y,t.x-P.x);G.pitch=-.18;t.use(t)}};
+  if(G.held)return{label:"THROW",run:throwHeld};
+  const p=nearProp();
+  return p?{label:"PICK UP",at:{x:p.x*T,y:p.z*T},run:()=>pickUp(p)}:null;
+}
+
+/* ================= STORY ================= */
+/* thoughts and voices that do not stop the game */
+const thoughtQ=[];let thoughtT=0;
+function think(who,text){thoughtQ.push([who,text])}
+function stepThoughts(dt){
+  const el=$("thought");
+  if(!G.world||G.cine||dialogOpen||G.over||caseOpen()){el.classList.remove("on");return}
+  if(thoughtT>0){thoughtT-=dt;el.classList.add("on");if(thoughtT<=0)el.classList.remove("on");return}
+  if(!thoughtQ.length)return;
+  const [who,text]=thoughtQ.shift();el.querySelector("b").textContent=who;el.querySelector("span").textContent=redact(text);thoughtT=Math.max(4,text.length*.065);
+}
+function clearThoughts(){thoughtQ.length=0;thoughtT=0;$("thought").classList.remove("on")}
+/* [column, row, radius, speaker, line]: said once, when you get there */
+const BEATS={
+ 1:[[2,17,3,"You","Eli Moran. That much I still have. The rest is a smear."],
+    [4,12,1.6,"You","Lower rooms. Somebody dragged me in through here. My heels left lines in the dust."],
+    [6,10,2.4,"A man, somewhere ahead","\"Doctor says don't hurt him. You hurt him, you explain it to the boss.\""],
+    [6,6,2,"You","\"The boss.\" Somebody is paying these men to keep me in one piece."],
+    [2,3,2,"You","Danny used to draw floor plans like this for our forts. Exits first. Always exits first."],
+    [8,4,1.8,"You","North door. Past it, I remember a phone number. Mum's. And nothing else."]],
+ 2:[[2,4,1.6,"You","Same rug. Same smell of bleach. Dad's chair is gone."],
+    [6,7,2,"You","Kitchen table. Three chairs. She never put the fourth one back after he left."],
+    [6,12,2.4,"You","The alley. Danny and I learned to run out here. I was always faster."],
+    [6,15,3,"You","A witness protection van, already waiting. How long does it take to order one of those?"]],
+ 3:[[3,18,2,"You","Mercer Street. I know which paving stones are loose. I have never been here. Have I?"],
+    [11,16,2,"Captain Harlan, in your ear","\"Easy, son. Let him breathe. You're a natural at this.\""],
+    [8,11,2,"You","A natural. At following people. I wish that surprised me."],
+    [8,4,2,"Captain Harlan, in your ear","\"When this is over, I'll see your mother is looked after. You have my word.\""]],
+ 5:[[10,4,2.2,"You","I came down these stairs smiling. I can feel the shape of it on my face."],
+    [5,9,2.2,"Danny, remembered","\"Eli, look at me. What did they give you? Look at me.\""],
+    [2,14,2,"Dr. Voss, remembered","\"Every Tuesday. Good boy. You won't keep any of it.\""]]};
+/* documents to find: [act, column, row, title, text] */
+const DOCS={
+ shift:[1,6,1,"Night shift log","22:00  Subject asleep.\n01:40  Subject walking. Does not know us.\n01:55  Do NOT use force. Doctor wants him whole and frightened. Gas the lower floor and wait.\n\nSomeone has written underneath: \"He always comes back to us.\""],
+ letter:[1,1,13,"Torn letter","\"...I'm not angry anymore. I'm scared. You come home with cuts you can't explain and you sleep for two days. There's a doctor's name on a card in your coat.\nI'm going to find out who he is. — D.\""],
+ card:[2,11,1,"Appointment card","DR. A. VOSS — Sleep and Memory Clinic.\nTuesdays, 9 p.m.\n\nOn the back, in your mother's handwriting: \"Eli must not miss it. The captain was very kind to arrange it.\""],
+ diary:[2,11,8,"Danny's notebook","3 May. E. says he was at the bar all night. He wasn't.\n19 May. Man at the pier shot. E. slept till Thursday.\n2 June. Followed the doctor. He gets into a long black car. Who is he meeting?\n\nThe last page: \"Call Ruiz.\""],
+ paper:[3,13,18,"Evening paper","THIRD PIER SHOOTING\nDetective R. Ruiz says the killings share \"a signature\".\n\nCaptain Harlan praised the detective's hard work and promised every resource the department has."],
+ ledger:[3,1,15,"Courier's receipt","PAID TO: V.\nFOR: Tuesdays.\nAMOUNT: the usual.\n\nStamped with a small half-moon."]};
+const docThings=act=>Object.entries(DOCS).filter(([id,d])=>d[0]===act&&!G.notes.includes(id)).map(([id,d])=>({...center(d[1],d[2]),label:"READ",icon:"note",doc:id,use(t){
+  if(!G.notes.includes(id))G.notes.push(id);t.gone=true;Snd.tone(440,.2,"triangle",.08);releaseInput();ask(d[3],d[4],[["Keep it",autosave]])}}));
+function addBeats(w,act){
+  w.beats=(BEATS[act]||[]).map(([c,r,rad,who,text],i)=>({...center(c,r),rad:rad*T,who,text,id:act+":"+i}));
+}
+function stepBeats(w){for(const b of w.beats||[])if(!G.seen.includes(b.id)&&dist(b,P)<b.rad){G.seen.push(b.id);think(b.who,b.text)}}
+
+/* conversations between the acts */
+const INTERLUDES={
+ 2:done=>talk([["Voicemail, Danny, 11:48 p.m.","\"Eli. It's me. Whatever they've told you tonight, don't go to sleep. Come to Mum's.\""],
+   ["Voicemail, Danny","\"I found the doctor. I know what Tuesdays are. I'm not saying it on a phone.\""]],()=>
+   ask("You","The message is two hours old. Danny never leaves two sentences when one will do.",[
+     ["Call him back.",()=>talk([["You","It rings out. On the ninth ring someone picks up, listens to you breathe, and puts it down."]],done)],
+     ["Go straight there.",()=>talk([["You","No coat, no plan. Somehow your hand still checks the inside pocket for something heavy."]],done)]])),
+ 3:done=>talk([["Dr. Voss","\"Terrible thing, about your brother. Grief keeps people awake. We can't have you awake.\""],
+   ["You","The needle is in before you agree. His hands already know where the vein is."],
+   ["You, two days later","You wake in a motel. There is river mud on your shoes, and you have not left the room."],
+   ["Captain Harlan, at the door","\"I brought coffee. You look like you need it more than I do.\""]],()=>
+   ask("Captain Harlan","\"I lost a brother too. Want to do something for yours?\"",[
+     ["\"Tell me what you need.\"",()=>talk([["Captain Harlan","\"Good lad.\" It's a long time since anyone called you that."]],done)],
+     ["\"Why me?\"",()=>talk([["Captain Harlan","\"Because he was your brother, son. Nobody will look harder.\""]],done)]])),
+ 4:done=>talk([["Captain Harlan","\"You did it. I knew you would.\" His hand is out for the phone."],
+   ["Captain Harlan","\"Evidence goes to me. Nobody else handles it. There are people in my building I don't trust.\""]],()=>
+   ask("Captain Harlan","\"The phone, son.\"",[
+     ["Hand it over.",()=>talk([["You","He pockets it without looking. You had already copied the log. You don't remember deciding to."],["A woman in the car park","\"Detective Ruiz. Records, these days. Your brother called me the night he died. Here's a locker key.\""]],done)],
+     ["\"I lost it.\"",()=>talk([["Captain Harlan","He looks at you for a long time. \"You've never lost anything in your life.\" Then he smiles and lets you go."],["A woman in the car park","\"Detective Ruiz. Records, these days. Your brother called me the night he died. Here's a locker key.\""]],done)]])),
+ 5:done=>talk([["Captain Harlan","\"I liked you, Eli. You were the finest thing I ever built.\""],
+   ["Captain Harlan","\"A man who does the work, goes to sleep, and wakes up innocent. You can't even fail a lie detector.\""],
+   ["You","\"Danny.\""],
+   ["Captain Harlan","\"You did that one without being asked twice.\" He nods to the doctor. \"Put him back to the beginning.\""]],done)};
 
 /* ---------- save files ---------- */
 const SLOT="residue_slot_",SLOTS=["auto","1","2","3"];
@@ -494,7 +663,7 @@ function capture(){
   const w=G.world,state=G.dump();
   if(w)Object.assign(state,{x:P.x,y:P.y,face:P.face,pitch:G.pitch,time:G.time,timer:G.timer,hidden:P.hidden,
     gone:w.things.map(t=>!!t.gone),guards:w.guards.map(g=>[g.x,g.y,g.i,g.face])});
-  return{v:1,act:G.act,stab:G.stab,clues:[...G.clues],turned:[...turned],snap:G.snap,state,when:Date.now()};
+  return{v:1,act:G.act,stab:G.stab,clues:[...G.clues],notes:[...G.notes],seen:[...G.seen],turned:[...turned],snap:G.snap,state,when:Date.now()};
 }
 function autosave(){if(canSave())writeSlot("auto",capture())}
 function restoreCommon(st){
@@ -507,7 +676,7 @@ function restoreCommon(st){
 }
 function loadRecord(r){
   closeSaves();closeSettings();$("dialog").classList.remove("on");dialogOpen=false;if(G.cine)endCine(true);
-  G.stab=clamp(+r.stab||100,30,100);G.clues=[...r.clues];$("title").classList.remove("on");$("app").classList.remove("intitle");
+  G.stab=clamp(+r.stab||100,30,100);G.clues=[...r.clues];G.notes=(r.notes||[]).filter(i=>i in DOCS);G.seen=[...(r.seen||[])];$("title").classList.remove("on");$("app").classList.remove("intitle");
   startAct(r.act,r);toast("Loaded.");
 }
 const describe=r=>ACTS[r.act]+" · memory "+Math.round(r.stab)+"% · "+r.clues.length+" clues · "+new Date(r.when||Date.now()).toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
@@ -549,6 +718,13 @@ function importSave(file){
 /* ---------- cutscenes ---------- */
 const CINEMAP={1:"facility",2:"home",3:"city",4:"home",5:"memory"};
 const CINE={
+ prologue:[{cam:[5,1.7,5.4],to:[4.5,1.5,4.8],look:[3,.8,3],who:"Three weeks ago",text:"Sunday dinner. Your mother's flat. The last one all three of you sat through.",actors:[["mother",[1.8,2.4],null,{face:.5}],["danny",[4.3,2.6],null,{face:2.7}],["player",[2.8,3.8],null,{face:-.8}]]},
+   {cam:[2,1.35,4.3],to:[2.4,1.3,3.9],look:[4.2,.95,2.6],who:"Danny",text:"\"You said you'd stop.\"",actors:[["danny",[4.3,2.6],null,{face:2.5}],["player",[2.9,3.6],null,{face:-.6}]]},
+   {cam:[4.9,1.3,2.1],to:[4.6,1.25,2.3],look:[2.7,.9,3.7],who:"You",text:"\"Stop what?\" You meant it. That was the worst part for him.",actors:[["danny",[4.3,2.6],null,{face:2.5}],["player",[2.9,3.6],null,{face:-.6}]],fx:"heart"},
+   {cam:[5.2,1.7,5.2],look:[3,.8,3],who:"Danny",text:"\"You really don't know, do you? Right. Then I'll find out for both of us.\"",actors:[["danny",[4.3,2.6],[4.6,5],{}],["player",[2.9,3.6],null,{face:.3}],["mother",[1.8,2.4],null,{face:.7}]]}],
+ flashback:[{cam:[8,1.15,3.9],to:[8.3,1.05,3.5],look:[9.7,.85,2.4],who:"14 Calder, that night",text:"Danny turns from the window. He isn't surprised to see you. He is surprised by your face.",actors:[["danny",[9.6,2.4],null,{face:2.6}],["enforcer",[8.2,3.4],null,{face:-.6,aim:true}]],fx:"heart"},
+   {cam:[10.6,1.25,2],look:[8.3,.95,3.4],who:"Danny",text:"\"It's me. Eli. It's me. Whatever he told you to do, you can wait until morning.\"",actors:[["danny",[9.6,2.4],null,{face:2.6}],["enforcer",[8.2,3.4],null,{face:-.6,aim:true}]]},
+   {cam:[7.4,1.6,4.4],look:[9.5,.4,2.5],who:"You",text:"You did not wait.",actors:[["danny",[9.5,2.5],null,{lying:true}],["enforcer",[8.2,3.4],null,{face:-.6,aim:true}]],fx:"shot"}],
  act1:[{cam:[1.5,1.6,15],to:[1.7,1.35,15.6],look:[2.6,0,16.9],who:"You",text:"Cold concrete. A taste of metal. You do not know how long you have been lying here.",actors:[["player",[2.5,16.8],null,{lying:true}]],fx:"heart"},
    {cam:[10.5,1.6,6.9],to:[8.8,1.5,6.7],look:[3,.7,6.4],text:"Men with flashlights and gas masks sweep the floor. No uniforms. These are not police.",actors:[["guard",[3,6.5],[6.6,6.5],{aim:true}],["guard",[1.8,7.6],[4.2,7.3],{aim:true}]]},
    {cam:[6.5,1.5,11],to:[6.5,.8,9.6],look:[6.5,0,8.5],text:"And something sweet is hissing up through the floor.",gas:[6.5,8.5],fx:"hiss"},
@@ -570,8 +746,8 @@ const CINE={
    {cam:[10.5,1.6,6.8],to:[9,1.4,6.6],look:[4,.6,6.5],who:"You",text:"Ten. Nine. Danny's window. Eight. The loading dock. Seven.",actors:[["enforcer",[4,6.5],[7.5,6.5],{aim:true}]],fx:"shot"},
    {cam:[2.5,1.4,14.6],to:[2.5,1.2,15.2],look:[2.5,.6,16.8],who:"You",text:"No. Keep the case file. Read it again, slowly, as if it were about a stranger.",actors:[["player",[2.5,16.8],null,{face:-1.57}]]}],
  witness:[{cam:[1.6,1.5,6],to:[2.4,1.6,5.9],look:[8,.8,5.5],text:"Morning. For once you know exactly where you are going.",actors:[["player",[3,5.5],[7,5.5]]]},
-   {cam:[10.6,1.5,6],to:[10,1.35,5.8],look:[8,.85,5.5],who:"Ruiz",text:"\"Say your name for the record.\" You do.",actors:[["civC",[9,5.5],null,{face:3.14}],["player",[7.6,5.5],null,{face:0}],["cop",[10,4.9],null,{face:2.8}]]}],
- instrument:[{cam:[1.6,1.55,14.7],to:[1.7,1.35,15],look:[2.9,.7,16.6],who:"Doctor",text:"\"Good. There. Tomorrow you will be so frightened.\"",actors:[["doctor",[3.2,16],null,{face:2.6}],["enforcer",[2.4,16.5],null,{face:-1.57}]],fx:"heart"},
+   {cam:[10.6,1.5,6],to:[10,1.35,5.8],look:[8,.85,5.5],who:"Ruiz",text:"\"Say your name for the record.\" You do.",actors:[["ruiz",[9,5.5],null,{face:3.14}],["player",[7.6,5.5],null,{face:0}],["cop",[10,4.9],null,{face:2.8}]]}],
+ instrument:[{cam:[1.6,1.55,14.7],to:[1.7,1.35,15],look:[2.9,.7,16.6],who:"Doctor",text:"\"Good. There. Tomorrow you will be so frightened.\"",actors:[["doctor",[3.2,16],null,{face:2.6}],["harlan",[3.6,17.3],null,{face:-2.9}],["enforcer",[2.4,16.5],null,{face:-1.57}]],fx:"heart"},
    {cam:[10.5,1.6,6.8],look:[5,.7,6.5],text:"And very convincing.",actors:[["enforcer",[5,6.5],[9,6.5],{aim:true}]],fx:"shot"}]
 };
 function playCine(shots,done,map){
@@ -653,11 +829,13 @@ function act2(st){
   const w=loadMap("home","home");let stage=0;
   const mother={...w.marks.M,label:"TALK",icon:"mother",use(){
     if(stage>0)return toast("She has turned to the window.");
-    ask("Mother","You come here? After what people say? Your brother defends you. I stopped.",[
+    talk([["Mother","Shoes off. You always track something in."],["You","\"Mum. Is Danny here?\""]],()=>
+    ask("Mother","\"You come here? After what people say? Your brother defends you. I stopped.\"",[
       ["\"I didn't do anything.\"",()=>reply("\"You always say that. You always believe it, too.\"")],
-      ["\"I don't remember.\"",()=>reply("\"No. You never do.\"")]]);
+      ["\"What do people say?\"",()=>reply("\"That a man in your coat was at the pier. That you work nights for somebody who pays in cash.\"")]]));
   }};
-  function reply(line){talk([["Mother",line],["Mother","Don't call me Mum. Say goodbye to Danny and go."]],()=>{stage=1;setObj("Danny is in the next room.")})}
+  function reply(line){talk([["Mother",line],["Mother","\"When you were seven you broke his arm and cried for a week, because you couldn't remember doing it.\""],
+    ["You","\"I'm getting help. The doctor, Tuesdays.\""],["Mother","\"The captain's doctor. Yes. I thought that would make you better.\" She turns away. \"Don't call me Mum. Say goodbye to Danny and go.\""]],()=>{stage=1;setObj("Danny is in the next room.")})}
   const brother={...w.marks.B,label:"DANNY",icon:"body",use(){
     if(stage===0)return toast("Your mother is in the way. Speak to her first.");
     if(stage>1)return toast("There is nothing left to do for him.");
@@ -688,7 +866,10 @@ function act3(st){
   const c={x:route[0].x,y:route[0].y,i:1,face:0,fov:.62,range:4.6*T,sus:0,lost:0,mode:"walk",t:3.5,speed:46,courier:true};
   w.courier=c;w.phase="tail";
   setObj("Tail the courier. Stay near, never close. When he stops with a \"?\", get behind something or out of sight.");
-  const officer={...center(2,17),label:"TALK",icon:"officer",use(){talk([["Officer Reyes",w.phase==="tail"?"Hang back and you'll be fine. If he turns around, stop or step behind something. We've got you.":"Those are the Broker's lookouts, not ours. Find the phone and we'll do the rest."]])}};
+  const officer={...center(2,17),label:"TALK",icon:"officer",use(){w.phase==="tail"?ask("Officer Reyes","\"Sorry for your loss. I mean it. I've got a brother.\"",[
+      ["\"Any advice?\"",()=>talk([["Officer Reyes","\"Hang back. If he turns round, stop or step behind something. Kick a can if you want to see how jumpy people are.\""]])],
+      ["\"What's the captain like?\"",()=>talk([["Officer Reyes","\"Best man I've served under. Brings coffee. Remembers birthdays.\" A pause. \"Even mine.\""]])]])
+    :talk([["Officer Reyes","\"Those are the Broker's lookouts, not ours. Throw something and they'll go and look. Find the phone and we'll do the rest.\""]])}};
   w.things=[officer];
   w.goal=()=>w.phase==="tail"?c:w.things.filter(t=>!t.gone&&t.icon==="spot").sort((a,b)=>dist(a,P)-dist(b,P))[0];
   w.update=dt=>{
@@ -802,6 +983,7 @@ const REEXAM=[
 function act5(st){
   G.clues=Object.keys(CLUES);G.stab=Math.min(G.stab,75);setStab(G.stab);
   setObj("The drug is wearing thin. Re-examine the evidence and keep hold of what is true.");
+  G.flashed=false;
   if(st&&st.part==="walk")return memoryWalk(st.n);
   reexam(st&&st.i||0);
 }
@@ -843,6 +1025,7 @@ function memoryWalk(start){
 function anchor(){const w=G.world;if(w.dark>0&&!w.anchored){w.anchored=true;setStab(G.stab+4);Snd.tone(220,.6,"sine",.15,440);toast("You hold on.")}else toast("Breathe. Wait for the dark.",1200)}
 const w_memory=()=>G.world||GFX.lastWorld;
 function verdict(){
+  if(!G.flashed){G.flashed=true;return playCine(CINE.flashback,verdict,"home")}
   GFX.lastWorld=w_memory();faceOpen();G.pitch=0;G.world=null;G.gas=0;$("app").classList.add("nomove");G.finale=true;
   setObj("Name the man.");
   const wrong=()=>{hurt(5);if(!G.over)ask("Static","You want that to be true. Open the case file in your head: the casing, the route, the photograph.",[["Answer again",verdict]])};
@@ -863,7 +1046,7 @@ function nearest(){const w=G.world;if(!w)return null;let best=null,bd=1.25*T;
   for(const t of w.things){if(t.gone)continue;const d=dist(t,P)*.72;if(d<bd){bd=d;best=t}}return best}
 function hideSpot(){for(const [dx,dy] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]){const x=P.x+dx*T*.6,y=P.y+dy*T*.6;if(tile(x,y)==="L")return center(Math.floor(x/T),Math.floor(y/T))}return null}
 const canAct=()=>G.world&&!G.paused&&!G.over&&!G.cine&&!dialogOpen&&!caseOpen();
-function interact(){if(!canAct()||P.hidden)return;const t=nearest();if(t){releaseInput();P.face=Math.atan2(t.y-P.y,t.x-P.x);G.pitch=-.18;t.use(t)}else toast("Nothing here.",900)}
+function interact(){if(!canAct()||P.hidden)return;const a=action();if(!a)return toast("Nothing here.",900);if(a.at)releaseInput();a.run()}
 function hide(){
   if(!canAct())return;
   if(G.world.theme==="memory")return anchor();
@@ -926,6 +1109,7 @@ function update(dt){
   }
   if(w.courier&&!w.courier.gone)worst=Math.max(worst,w.courier.sus);
   if(worst>.2)setStab(Math.max(1,G.stab-dt*1.5*worst));
+  stepProps(w,dt);stepBeats(w);
   if(w.update)w.update(dt);
   if(w.vents.length&&!G.over)updateGas(w,dt);
   if(G.over||dialogOpen)return;
@@ -1263,12 +1447,19 @@ let MODELS=null;
 function buildModels(){
   const item=f=>{const g=new Geo();f(g);return makeMesh(g)};
   MODELS={
+    bottle:item(g=>{const gr=mat("metal","#4f9a72",2,.06),m=M.RZ(-1.5708);g.tube(0,-.1,0,.045,.045,.13,gr,m,12);g.tube(0,.03,0,.045,.016,.04,gr,m,12);g.tube(0,.07,0,.016,.016,.05,gr,m,10);g.tube(0,.12,0,.02,.02,.012,mat("metal","#caa85a"),m,10);g.tube(0,-.075,0,.047,.047,.07,mat("plaster","#e6dcc0",3),m,12,false)}),
+    can:item(g=>{const m=M.RZ(-1.5708);g.tube(0,-.065,0,.048,.048,.13,mat("metal","#b9bec6",2),m,12);g.tube(0,-.04,0,.05,.05,.08,mat("metal","#b5362c",2),m,12,false)}),
+    box:item(g=>{g.box(0,-.2,0,.4,.4,.4,mat("crate","#d9c19a",2.6));g.box(0,.2,0,.42,.012,.09,mat("plaster","#b9a178",3))}),
+    ball:item(g=>{g.ball(0,0,0,.12,.12,.12,mat("fabric","#b8362f",5),M.I(),16);for(const r of [[0,0],[1.5708,0],[0,1.5708]])g.tube(0,-.012,0,.122,.122,.024,mat("plain","#e8e2d2"),M.chain(M.RX(r[0]),M.RZ(r[1])),18,false)}),
+    shard:item(g=>{g.box(0,-.004,0,.05,.008,.028,mat("metal","#8fe0b4",2,.15))}),
     guard:humanModel({coat:"#3d2a20",pants:"#22201e",cap:"#141312",tie:"#111111",mask:1,torch:1}),
     cop:humanModel({coat:"#24405f",pants:"#1a2740",cap:"#141f33",badge:1,torch:1}),
     mother:humanModel({coat:"#5d4b6e",dress:1,bun:1,hair:"#8d8780"}),
     danny:humanModel({coat:"#3d5b74",pants:"#35415a",hair:"#4a2f1a"}),
     marshal:humanModel({coat:"#3a3d42",hat:"#24262b",long:1,tie:"#1a1a20"}),
     courier:humanModel({coat:"#8e2f28",long:1,cap:"#5a1d19"}),
+    harlan:humanModel({coat:"#1e2b47",pants:"#161e31",cap:"#141c2e",badge:1,hair:"#b9b4aa",long:1}),
+    ruiz:humanModel({coat:"#6b4a33",pants:"#23262c",longHair:1,hair:"#17100c",skin:"#a9764f",badge:1}),
     doctor:humanModel({coat:"#dfe3e4",long:1,hair:"#9a948b",shirt:"#7fa8a0"}),
     civA:humanModel({coat:"#56663f",hat:"#3a3428",long:1}),civB:humanModel({coat:"#9a6a3c",longHair:1,dress:1,hair:"#5a2d14",skin:"#a9734e"}),civC:humanModel({coat:"#4b4f5c",hair:"#111111",skin:"#6e4a33"}),
     dog:beastModel({color:"#8a6236",s:1.15,ear:.075,tail:1}),cat:beastModel({color:"#4c4a50",s:.72,ear:.09,tail:.75}),rat:beastModel({color:"#5b534c",s:.38,ear:.04,tail:.4}),
@@ -1281,7 +1472,7 @@ function buildModels(){
     photo:item(g=>{g.box(0,0,0,.24,.3,.03,mat("metal","#8a6a3a",1,.2));g.box(0,.035,.018,.18,.23,.006,mat("plaster","#c8c0b0",3,.4));for(const x of [-.04,.045]){g.ball(x,.17,.024,.028,.032,.006,mat("plain","#3a2c24"));g.box(x,.05,.024,.058,.085,.006,mat("plain","#2c3a4c"))}}),
     spot:item(g=>{const s=mat("metal","#3f5c46",1);g.box(0,0,0,.56,.34,.42,s);g.box(0,.34,-.02,.6,.04,.46,mat("metal","#2d4233"));for(const x of [-.24,.24])for(const z of [-.17,.17])g.ball(x,.02,z,.035,.035,.035,mat("plain","#111111"));g.box(0,.4,0,.08,.08,.08,mat("plain","#ffc861",1,1.6))}),
     door:item(g=>{const f=mat("metal","#7a5b34");g.box(-.42,0,0,.09,1.15,.14,f);g.box(.42,0,0,.09,1.15,.14,f);g.box(0,1.15,0,.93,.1,.14,f);g.box(0,0,-.03,.75,1.15,.04,mat("metal","#35463f"));g.box(.24,.55,.02,.05,.05,.05,mat("metal","#e0b657",1,.4));g.box(0,1.27,.02,.34,.13,.04,mat("plain","#3dff8a",1,1.5))}),
-    shard:item(g=>{const r=mat("plain","#ff4438",1,1.6);g.tube(0,.2,0,.001,.12,.2,r,M.I(),5);g.tube(0,.4,0,.12,.001,.26,r,M.I(),5)}),
+    memory:item(g=>{const r=mat("plain","#ff4438",1,1.6);g.tube(0,.2,0,.001,.12,.2,r,M.I(),5);g.tube(0,.4,0,.12,.001,.26,r,M.I(),5)}),
     valve:item(g=>{const r=mat("metal","#b0342a",1,.2),p=mat("metal","#6b7078");g.tube(0,0,0,.09,.09,.5,p);g.tube(0,.5,0,.13,.13,.12,p);
       for(let i=0;i<12;i++){const a=i/12*6.283;g.ball(Math.cos(a)*.2,.66,Math.sin(a)*.2,.04,.035,.04,r,M.I(),7)}for(const a of [0,1.57])g.box(0,.645,0,.4,.025,.04,r,M.RY(a));g.tube(0,.6,0,.035,.035,.09,r)})
   };
@@ -1548,7 +1739,7 @@ function render(dt){
       else if(I==="door"){put(MODELS.door,M.T(x,0,z-.4));lights.push({x,y:1.3,z,r:2.2,c:[.2,1,.5]});ring(x,z,.38,[.25,1,.55,.7])}
       else if(I==="spot"){put(MODELS.spot,M.T(x,0,z));ring(x,z,.45,[1,.75,.3,.5])}
       else if(I==="valve"){put(MODELS.valve,M.T(x,0,z));ring(x,z,.38,[1,.3,.2,.6])}
-      else{put(MODELS[I==="shard"?"shard":it.model||"paper"],I==="shard"?spin:spin);billboard(x,1,z,.035,I==="shard"?[1,.2,.15,.5]:[1,.8,.4,.45],0,right,up,.8);lights.push({x,y:.8,z,r:1.9,c:I==="shard"?[1.6,.2,.15]:[1.3,.9,.35]});ring(x,z,.28+Math.sin(t*4)*.03,[1,.75,.3,.7]);billboard(x,.4,z,.35,[1,.75,.35,.18],0,right,up)}
+      else{put(MODELS[I==="shard"?"memory":it.model||"paper"],spin);billboard(x,1,z,.035,I==="shard"?[1,.2,.15,.5]:[1,.8,.4,.45],0,right,up,.8);lights.push({x,y:.8,z,r:1.9,c:I==="shard"?[1.6,.2,.15]:[1.3,.9,.35]});ring(x,z,.28+Math.sin(t*4)*.03,[1,.75,.3,.7]);billboard(x,.4,z,.35,[1,.75,.35,.18],0,right,up)}
       if(it===near)ring(x,z,.55,[1,1,1,.75])}
     if(w.theme==="home"&&G.timer!==null){const on=Math.sin(t*9)>0,slide=clamp((75-G.timer)/6,0,1);
       put(MODELS.police,M.chain(M.T(-1.8,0,-3+slide*8),M.RY(-1.5708)));put(MODELS.police,M.chain(M.T(w.w+1.8,0,w.h+3-slide*7),M.RY(1.5708)));
@@ -1571,6 +1762,12 @@ function render(dt){
   /* lamps: nearest to the camera target */
   const lampList=L.lights.map(l=>({l,d:(l.x-cam.x)**2+(l.z-cam.z)**2})).sort((a,b)=>a.d-b.d);
   for(const {l} of lampList){if(lights.length>=LIGHTS)break;lights.push(l)}
+  if(live&&!title){
+    for(const o of w.props||[])put(MODELS[o.kind],M.chain(M.T(o.x,o.y,o.z),o.R));
+    for(const o of w.props||[])if(o.kind!=="shard"&&o.y<.5)blob(o.x,o.z,KINDS[o.kind].r*1.5);
+    if(G.held&&!dialogOpen){const v=throwVelocity();let x=P.x/T,y=.82,z=P.y/T,vy=v.vy;
+      for(let i=1;i<=18;i++){const h=.055;vy-=GRAV*h;x+=v.vx*h;y+=vy*h;z+=v.vz*h;if(y<.02||blocks(w,x,y,z))break;if(i>2)billboard(x,y,z,.014,[1,.85,.5,.75],0,right,up)}}
+  }
   lights.length=Math.min(lights.length,LIGHTS);
   /* the glow of damp air around each lamp */
   for(const {l} of lampList.slice(0,26)){const top=Math.max(...l.c,.01),c=l.c.map(v=>v/top);
@@ -1650,7 +1847,9 @@ function render(dt){
     gl.useProgram(PROG.p);gl.depthRange(0,.02);gl.uniform1f(U("uUseShadow"),0);gl.uniform1f(U("uUseMask"),0);gl.uniform1f(U("uUseRefl"),0);
     const swing=P.moving?Math.sin(cam.bob)*.014:Math.sin(t*1.7)*.004;
     gl.uniformMatrix4fv(U("uM"),false,M.chain(M.T(eye[0],eye[1],eye[2]),M.RY(-cam.yaw),M.RZ(cam.pit),M.T(0,swing-(P.moving?0:.045),0)));
-    gl.bindVertexArray(MODELS.hands.vao);gl.drawArrays(gl.TRIANGLES,0,MODELS.hands.n);gl.depthRange(0,1);
+    gl.bindVertexArray(MODELS.hands.vao);gl.drawArrays(gl.TRIANGLES,0,MODELS.hands.n);
+    if(G.held){const m=MODELS[G.held.kind];gl.uniformMatrix4fv(U("uM"),false,M.chain(M.T(eye[0],eye[1],eye[2]),M.RY(-cam.yaw),M.RZ(cam.pit),M.T(.4,swing-.15,.14),M.RZ(1.1),M.S(.85,.85,.85)));gl.bindVertexArray(m.vao);gl.drawArrays(gl.TRIANGLES,0,m.n)}
+    gl.depthRange(0,1);
   }
   if(rt.ms){gl.bindFramebuffer(gl.READ_FRAMEBUFFER,rt.ms);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,rt.fb);gl.blitFramebuffer(0,0,GFX.w,GFX.h,0,0,GFX.w,GFX.h,gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT,gl.NEAREST)}
   /* ambient occlusion, bloom, film grade */
@@ -1684,7 +1883,7 @@ function drawLabels(){
   for(const g of w.guards){if(g.hunting)over(g,1.55,"?","#ffc25a");if(g.sus>0)over(g,1.55,"!","#ff554a");bar(g,g.sus)}
   const c=w.courier;
   if(c&&!c.gone){bar(c,c.sus);if(c.mode!=="walk")over(c,1.6,c.mode==="warn"?"?":"◉","#ffc25a");}
-  const near=nearest();if(near)over(near,1.25,near.label,"#fff");
+  const near=action();if(near&&near.at)over(near.at,near.label==="PICK UP"?.45:1.25,near.label,"#fff");
   if(w.phase==="tail"&&G.tailHint)bubble(GFX.vw/2,GFX.vh-16,G.tailHint,G.tailHint==="GOOD DISTANCE"?"#6fe0cf":"#ff6a60");
   if(w.phase==="search"&&!G.finale)bubble(GFX.vw/2,GFX.vh-16,"SIGNAL "+"▮".repeat(Math.round((G.signal||0)*10)).padEnd(10,"▯"),"#6fe0cf");
   if(G.gas>.15)bubble(GFX.vw/2,GFX.vh*.4,"GAS — GET CLEAR","#c6ff5a",15);
@@ -1700,7 +1899,7 @@ function drawMap(w){
   for(const v of w.vents||[])if(v.level>.2)dot(v,"#9ccc3a99",v.r/T*k);
   for(const g of w.guards){lx.fillStyle=g.sus>0?"#ff554a88":w.theme==="home"?"#4aa3ff66":"#ffd27a55";lx.beginPath();lx.moveTo(g.x/T*k,g.y/T*k);lx.arc(g.x/T*k,g.y/T*k,g.range/T*k,g.face-g.fov,g.face+g.fov);lx.fill();dot(g,w.theme==="home"?"#4aa3ff":"#ff6a60",2.6)}
   if(w.courier&&!w.courier.gone)dot(w.courier,"#ff554a",3.5);
-  for(const t of w.things)if(!t.gone)dot(t,t.icon==="officer"?"#4aa3ff":t.icon==="valve"?"#ff6a60":"#ffc25a",2.6);
+  for(const t of w.things)if(!t.gone)dot(t,t.icon==="note"?"#e8e2d0":t.icon==="officer"?"#4aa3ff":t.icon==="valve"?"#ff6a60":"#ffc25a",2.6);
   const goal=w.goal&&w.goal();if(goal){lx.strokeStyle="#fff";lx.lineWidth=1.5;lx.beginPath();lx.arc(goal.x/T*k,goal.y/T*k,5,0,7);lx.stroke()}
   lx.translate(P.x/T*k,P.y/T*k);lx.rotate(P.face);lx.fillStyle="#fff";lx.beginPath();lx.moveTo(6,0);lx.lineTo(-4,4);lx.lineTo(-4,-4);lx.fill();lx.restore();
   lx.fillStyle="#fff9";lx.fillRect(GFX.vw/2-1.5,GFX.vh/2-1.5,3,3);
@@ -1726,7 +1925,7 @@ let last=performance.now(),acc=0,frame=0,beat=0;
 function loop(now){
   const raw=(now-last)/1000,dt=Math.min(.1,raw);last=now;acc+=dt;GFX.fps+=(1/Math.max(raw,.001)-GFX.fps)*.05;
   while(acc>=1/60){update(1/60);acc-=1/60}
-  for(const b of G.barks)b.t-=dt;G.barks=G.barks.filter(b=>b.t>0);
+  stepThoughts(dt);for(const b of G.barks)b.t-=dt;G.barks=G.barks.filter(b=>b.t>0);
   if(G.cine&&!caseOpen()){G.cine.t+=dt;if(G.cine.t>G.cine.shots[G.cine.i].dur)nextShot()}
   if(G.cine||!$("board").classList.contains("on")){render(dt);drawLabels()}
   if(CFG.autoRes&&!document.hidden){GFX.slow=GFX.fps<27?GFX.slow+dt:0;GFX.quick=GFX.fps>55?GFX.quick+dt:0;
@@ -1737,7 +1936,7 @@ function loop(now){
   $("noiseBar").style.transform="scaleX("+clamp(G.noise,0,1)+")";
   const secs=Math.ceil(G.timer);
   $("timer").textContent=G.timer===null?"":Math.floor(secs/60)+":"+String(secs%60).padStart(2,"0");
-  const inGame=G.world&&!G.over,near=inGame?nearest():null;
+  const inGame=G.world&&!G.over,near=inGame?action():null;
   $("bInteract").classList.toggle("ready",!!near);
   const il=near?near.label:"INTERACT";if($("bInteract").textContent!==il)$("bInteract").textContent=il;
   $("bHide").classList.toggle("ready",!!(inGame&&!P.hidden&&(G.world.theme==="memory"?G.world.dark>0&&!G.world.anchored:hideSpot())));
@@ -1779,7 +1978,7 @@ addEventListener("keydown",e=>{
     if(k==="e"&&document.activeElement&&document.activeElement.tagName==="BUTTON"&&!e.repeat)document.activeElement.click();
     return}
   if(k.startsWith("arrow")||(k===" "&&!$("board").classList.contains("on")))e.preventDefault();
-  if(k==="c"&&!e.repeat)toggleSneak();else if(k==="e"&&!e.repeat)interact();else if(k===" "&&!e.repeat&&G.world)hide();else input.keys.add(k);
+  if(k==="f"&&!e.repeat){if(canAct()&&!P.hidden&&G.held)throwHeld()}else if(k==="c"&&!e.repeat)toggleSneak();else if(k==="e"&&!e.repeat)interact();else if(k===" "&&!e.repeat&&G.world)hide();else input.keys.add(k);
 });
 addEventListener("keyup",e=>input.keys.delete(e.key.toLowerCase()));
 addEventListener("blur",releaseInput);
@@ -1788,7 +1987,7 @@ addEventListener("contextmenu",e=>e.preventDefault());
 document.addEventListener("gesturestart",e=>e.preventDefault());
 document.addEventListener("dblclick",e=>e.preventDefault());
 
-$("bNew").onclick=()=>{Snd.init();G.stab=100;G.clues=[];$("title").classList.remove("on");$("app").classList.remove("intitle");beginAct(1)};
+$("bNew").onclick=()=>{Snd.init();G.stab=100;G.clues=[];G.notes=[];G.seen=[];$("title").classList.remove("on");$("app").classList.remove("intitle");beginAct(1)};
 $("bCont").onclick=()=>{const r=latestSave();if(r){Snd.init();loadRecord(r)}};
 $("bLoad").onclick=$("bSave").onclick=()=>{Snd.init();openSaves()};
 $("bSaveClose").onclick=closeSaves;$("bExport").onclick=exportSave;
